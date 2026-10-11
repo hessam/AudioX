@@ -8,6 +8,7 @@ import { NODES as INITIAL_NODES, LINKS as INITIAL_LINKS, TOURS } from './constan
 import { BandNode, BandLink, SelectionType, TracedMarker, Tour } from './types';
 import { analyzeBandForGraph, exploreLineage, findFusionBand, analyzeAudioContent } from './services/geminiService';
 import { SynthParams, DEFAULT_SYNTH_PARAMS, calculateSynthScore } from './services/synthService';
+import { findInfluencePath } from './services/pathService';
 
 const App: React.FC = () => {
   const graphRef = useRef<any>(null); // Ref to access ForceGraph3D methods
@@ -44,6 +45,13 @@ const App: React.FC = () => {
   const [isSplicerActive, setIsSplicerActive] = useState(false);
   const [isMoreOpen, setIsMoreOpen] = useState(false);
   const [timelineYear, setTimelineYear] = useState<number | null>(null);
+  const [isDirectionsActive, setIsDirectionsActive] = useState(false);
+  const [routeFrom, setRouteFrom] = useState<BandNode | null>(null);
+  const [routeTo, setRouteTo] = useState<BandNode | null>(null);
+  const route = useMemo(
+    () => (routeFrom && routeTo ? findInfluencePath(nodes, links, routeFrom.id, routeTo.id) : null),
+    [routeFrom, routeTo, nodes, links]
+  );
   const [spliceSource, setSpliceSource] = useState<BandNode | null>(null);
   const [spliceTarget, setSpliceTarget] = useState<BandNode | null>(null);
   const [isSplicing, setIsSplicing] = useState(false);
@@ -142,9 +150,38 @@ const App: React.FC = () => {
       return results;
   }, [nodes, synthParams]);
 
+  const resetRoute = () => {
+    setRouteFrom(null);
+    setRouteTo(null);
+    setHighlightedNodeIds(new Set());
+  };
+
+  const exitDirections = () => {
+    resetRoute();
+    setIsDirectionsActive(false);
+  };
+
+  const pickRouteBand = (node: BandNode) => {
+    if (!routeFrom || routeTo) {
+      setRouteFrom(node);
+      setRouteTo(null);
+      setHighlightedNodeIds(new Set([node.id]));
+    } else if (node.id !== routeFrom.id) {
+      setRouteTo(node);
+      const path = findInfluencePath(nodes, links, routeFrom.id, node.id);
+      setHighlightedNodeIds(new Set(path ? path.map(b => b.id) : []));
+    }
+  };
+
   const handleNodeClick = (node: BandNode) => {
     if (activeTour) return; // Disable clicks during tour
-    
+
+    // DIRECTIONS LOGIC: first pick is the start, second pick the destination
+    if (isDirectionsActive) {
+        pickRouteBand(node);
+        return;
+    }
+
     // SPLICER LOGIC
     if (isSplicerActive) {
         if (!spliceSource) {
@@ -289,8 +326,13 @@ const App: React.FC = () => {
     : [];
 
   const executeSearch = (id: string) => {
-      setSearchTargetId(id);
       setSearchTerm('');
+      if (isDirectionsActive) {
+          const band = nodes.find(n => n.id === id);
+          if (band) pickRouteBand(band);
+          return;
+      }
+      setSearchTargetId(id);
   };
 
   // --- NEW: SPLICER EXECUTION ---
@@ -570,7 +612,7 @@ const App: React.FC = () => {
                 </div>
             )}
             
-            {highlightedNodeIds.size > 0 && (
+            {highlightedNodeIds.size > 0 && !isDirectionsActive && (
                 <div className="bg-amber-900/90 border border-amber-500/50 rounded-lg p-2 shadow-lg flex items-center gap-2 animate-fadeIn flex-shrink-0">
                     <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
                     <span className="text-amber-100 font-bold text-xs">{highlightedNodeIds.size} Discovered</span>
@@ -615,12 +657,19 @@ const App: React.FC = () => {
                 >
                     <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><circle cx="5" cy="12" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="19" cy="12" r="2" /></svg>
                     <span className="text-[10px] md:text-xs font-bold uppercase">More</span>
-                    {(isSplicerActive || isSynthOpen) && <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 animate-pulse" />}
+                    {(isSplicerActive || isSynthOpen || isDirectionsActive) && <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 animate-pulse" />}
                 </button>
                 {isMoreOpen && (
                     <div className="absolute right-0 top-full mt-2 w-64 z-40 bg-zinc-900/95 backdrop-blur-xl border border-zinc-700 rounded-xl shadow-2xl p-1.5">
                         <button
-                            onClick={() => { setIsSplicerActive(!isSplicerActive); setIsMoreOpen(false); }}
+                            onClick={() => { setIsSplicerActive(false); setIsDirectionsActive(true); setIsMoreOpen(false); }}
+                            className="w-full text-left p-3 rounded-lg hover:bg-zinc-800 transition-colors"
+                        >
+                            <div className="text-sm font-bold text-white">Directions</div>
+                            <div className="text-[11px] text-gray-400">Find the influence route between two bands</div>
+                        </button>
+                        <button
+                            onClick={() => { exitDirections(); setIsSplicerActive(!isSplicerActive); setIsMoreOpen(false); }}
                             className="w-full text-left p-3 rounded-lg hover:bg-zinc-800 transition-colors"
                         >
                             <div className="text-sm font-bold text-white">{isSplicerActive ? 'Close Cosmic Splicer' : 'Cosmic Splicer'}</div>
@@ -697,6 +746,31 @@ const App: React.FC = () => {
         </div>
       </div>
 
+      {/* DIRECTIONS OVERLAY: click two bands to see the influence route between them */}
+      {isDirectionsActive && (
+          <div className="absolute top-20 left-1/2 -translate-x-1/2 z-30 bg-zinc-900/90 border border-emerald-500/50 px-5 py-3 rounded-2xl shadow-2xl backdrop-blur-md animate-fadeIn text-center max-w-[min(640px,calc(100%-2rem))]">
+              {!routeFrom && <div className="text-sm font-bold text-white">Pick a starting band: click it or search</div>}
+              {routeFrom && !routeTo && <div className="text-sm font-bold text-white">From <span className="text-emerald-300">{routeFrom.label}</span>: now pick a destination</div>}
+              {routeFrom && routeTo && route && (
+                  <div className="flex flex-wrap items-center justify-center gap-1.5 text-sm">
+                      {route.map((band, i) => (
+                          <React.Fragment key={band.id}>
+                              {i > 0 && <span className="text-emerald-400">→</span>}
+                              <span className="text-white font-bold">{band.label}</span>
+                          </React.Fragment>
+                      ))}
+                  </div>
+              )}
+              {routeFrom && routeTo && !route && (
+                  <div className="text-sm text-gray-300">No influence path between {routeFrom.label} and {routeTo.label} yet.</div>
+              )}
+              <div className="mt-2 flex justify-center gap-4 text-[10px] font-bold uppercase tracking-widest">
+                  {routeFrom && <button onClick={resetRoute} className="text-emerald-300 hover:text-white">Start over</button>}
+                  <button onClick={exitDirections} className="text-gray-400 hover:text-white">Exit</button>
+              </div>
+          </div>
+      )}
+
       {/* SPLICER OVERLAY INSTRUCTION */}
       {isSplicerActive && (
           <div className="absolute top-20 left-1/2 -translate-x-1/2 z-30 bg-indigo-900/90 border border-indigo-500/50 px-6 py-3 rounded-2xl shadow-2xl backdrop-blur-md animate-fadeIn text-center">
@@ -731,7 +805,8 @@ const App: React.FC = () => {
             isTourActive={!!activeTour}
             tracedMarker={tracedMarker}
             synthResults={synthResults}
-            highlightedNodeIds={highlightedNodeIds} // Pass Highlighting
+            highlightedNodeIds={isDirectionsActive ? undefined : highlightedNodeIds} // AI discoveries
+            routeNodeIds={isDirectionsActive ? highlightedNodeIds : undefined} // Directions route
         />
         
         {/* Tour Overlay */}

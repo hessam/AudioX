@@ -1,5 +1,5 @@
 
-import React, { useEffect, useRef, useCallback, useImperativeHandle, forwardRef, useState } from 'react';
+import React, { useEffect, useRef, useCallback, useImperativeHandle, forwardRef, useState, useMemo } from 'react';
 import ForceGraph3D from 'react-force-graph-3d';
 import * as THREE from 'three';
 import { BandNode, BandLink, GraphData, SelectionType, TracedMarker } from '../types';
@@ -16,7 +16,8 @@ interface ForceGraph3DProps {
   isTourActive?: boolean;
   tracedMarker: TracedMarker | null;
   synthResults?: Map<string, number> | null;
-  highlightedNodeIds?: Set<string>; // New Prop for AI Discoveries
+  highlightedNodeIds?: Set<string>; // New Prop for AI Discoveries (gold, enlarged)
+  routeNodeIds?: Set<string>; // Directions route (gold, not enlarged)
   timelineYear?: number | null; // Bands formed after this year are dimmed
 }
 
@@ -107,8 +108,11 @@ const ForceGraph = forwardRef<any, ForceGraph3DProps>(({
   tracedMarker,
   synthResults,
   highlightedNodeIds,
+  routeNodeIds,
   timelineYear = null
 }, ref) => {
+  // Gold glow applies to both discoveries and route bands; only discoveries grow
+  const glowIds = useMemo(() => new Set([...(highlightedNodeIds ?? []), ...(routeNodeIds ?? [])]), [highlightedNodeIds, routeNodeIds]);
   const fgRef = useRef<any>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const [hoveredNode, setHoveredNode] = useState<BandNode | null>(null);
@@ -310,7 +314,7 @@ const ForceGraph = forwardRef<any, ForceGraph3DProps>(({
   labelState.current = {
     selectedNodeId,
     hoveredId: hoveredNode?.id ?? null,
-    highlighted: highlightedNodeIds,
+    highlighted: glowIds,
     isTourActive,
     focusedNodeId,
     isSynthActive,
@@ -382,7 +386,7 @@ const ForceGraph = forwardRef<any, ForceGraph3DProps>(({
       const entry = labelCache.current.get(node.id);
       if (entry) styleLabel(node, entry);
     });
-  }, [data.nodes, selectedNodeId, hoveredNode, highlightedNodeIds, isTourActive, focusedNodeId, isSynthActive, synthResults, tracedMarker, timelineYear]);
+  }, [data.nodes, selectedNodeId, hoveredNode, glowIds, isTourActive, focusedNodeId, isSynthActive, synthResults, tracedMarker, timelineYear]);
 
   useEffect(() => {
     const cache = labelCache.current;
@@ -397,7 +401,7 @@ const ForceGraph = forwardRef<any, ForceGraph3DProps>(({
 
   const getNodeColor = (node: BandNode) => {
     if (timelineYear != null && (node.year ?? 0) > timelineYear) return '#1c1c1c';
-    if (highlightedNodeIds?.has(node.id)) return '#fbbf24'; // Gold for discovery
+    if (glowIds.has(node.id)) return '#fbbf24'; // Gold for discovery
     if (isTourActive && focusedNodeId) return node.id === focusedNodeId ? node.color : '#333';
     if (isSynthActive) return isSynthMatch(node) ? node.color : '#222';
     if (tracedMarker) return hasMarker(node) ? '#10b981' : '#222';
@@ -467,7 +471,7 @@ const ForceGraph = forwardRef<any, ForceGraph3DProps>(({
             nodeThreeObject={nodeThreeObject}
 
             onNodeClick={(node) => {
-                const distance = 120;
+                const distance = 320; // Far enough to see the band in context on the timeline
                 if(node.x && node.y && node.z !== undefined && fgRef.current) {
                     const distRatio = 1 + distance/Math.hypot(node.x, node.y, node.z);
                     fgRef.current.cameraPosition(
@@ -488,7 +492,7 @@ const ForceGraph = forwardRef<any, ForceGraph3DProps>(({
                 // Always show links connected to highlighted nodes
                 const sId = (l.source as BandNode).id;
                 const tId = (l.target as BandNode).id;
-                if (highlightedNodeIds?.has(sId) || highlightedNodeIds?.has(tId)) return '#fbbf24';
+                if (glowIds.has(sId) || glowIds.has(tId)) return '#fbbf24';
 
                 if (tracedMarker) {
                     const s = l.source as BandNode;
@@ -516,7 +520,7 @@ const ForceGraph = forwardRef<any, ForceGraph3DProps>(({
                 }
                 // Thicker links for discoveries
                 const l = link as BandLink;
-                if (highlightedNodeIds?.has((l.source as BandNode).id) || highlightedNodeIds?.has((l.target as BandNode).id)) return 1.5;
+                if (glowIds.has((l.source as BandNode).id) || glowIds.has((l.target as BandNode).id)) return 1.5;
 
                 return 0.3; 
             }}
@@ -551,7 +555,7 @@ const ForceGraph = forwardRef<any, ForceGraph3DProps>(({
             linkDirectionalParticles={(link: any) => {
                 const l = link as BandLink;
                 if (selectedNodeId && isConnectedLink(link)) return 4;
-                if (highlightedNodeIds?.has((l.source as BandNode).id) || highlightedNodeIds?.has((l.target as BandNode).id)) return 4; // Flow for discoveries
+                if (glowIds.has((l.source as BandNode).id) || glowIds.has((l.target as BandNode).id)) return 4; // Flow for discoveries
                 
                 if (tracedMarker) {
                     const s = l.source as BandNode;
@@ -565,7 +569,7 @@ const ForceGraph = forwardRef<any, ForceGraph3DProps>(({
             }}
             linkDirectionalParticleWidth={(link: any) => {
                 const l = link as BandLink;
-                if (highlightedNodeIds?.has((l.source as BandNode).id) || highlightedNodeIds?.has((l.target as BandNode).id)) return 3;
+                if (glowIds.has((l.source as BandNode).id) || glowIds.has((l.target as BandNode).id)) return 3;
                 return selectedNodeId && isConnectedLink(link) ? 4 : 2;
             }}
             linkDirectionalParticleSpeed={0.005}
@@ -576,7 +580,7 @@ const ForceGraph = forwardRef<any, ForceGraph3DProps>(({
                      return '#e879f9'; 
                 }
                 const l = link as BandLink;
-                if (highlightedNodeIds?.has((l.source as BandNode).id) || highlightedNodeIds?.has((l.target as BandNode).id)) return '#fbbf24';
+                if (glowIds.has((l.source as BandNode).id) || glowIds.has((l.target as BandNode).id)) return '#fbbf24';
                 return tracedMarker ? '#10b981' : '#6366f1';
             }}
 
