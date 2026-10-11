@@ -42,6 +42,8 @@ const App: React.FC = () => {
 
   // --- NEW: SPLICER STATE ---
   const [isSplicerActive, setIsSplicerActive] = useState(false);
+  const [isMoreOpen, setIsMoreOpen] = useState(false);
+  const [timelineYear, setTimelineYear] = useState<number | null>(null);
   const [spliceSource, setSpliceSource] = useState<BandNode | null>(null);
   const [spliceTarget, setSpliceTarget] = useState<BandNode | null>(null);
   const [isSplicing, setIsSplicing] = useState(false);
@@ -525,10 +527,10 @@ const App: React.FC = () => {
     <div className="flex h-screen w-screen overflow-hidden bg-[#050505] font-sans selection:bg-indigo-500 selection:text-white">
       
       {/* Responsive Controls Area */}
-      <div className="absolute top-32 sm:top-4 right-4 left-4 sm:left-auto z-20 flex flex-col sm:flex-row sm:items-start gap-3 pointer-events-none">
+      <div className="absolute top-32 sm:top-4 right-4 left-4 sm:left-auto z-40 flex flex-col sm:flex-row sm:items-start gap-3 pointer-events-none">
         
         {/* Row 1: Reset, Status & Tours */}
-        <div className="flex flex-wrap gap-2 justify-end w-full sm:w-auto pointer-events-auto order-2 sm:order-1">
+        <div className="flex flex-wrap sm:flex-nowrap gap-2 justify-end w-full sm:w-auto sm:shrink-0 pointer-events-auto order-2 sm:order-1">
             
             {/* RESET BUTTON */}
             <button 
@@ -540,16 +542,6 @@ const App: React.FC = () => {
                 <span className="text-[10px] md:text-xs font-bold uppercase">Reset</span>
             </button>
             
-            {/* COSMIC SPLICER BUTTON */}
-             <button 
-                onClick={() => setIsSplicerActive(!isSplicerActive)}
-                className={`p-2 rounded-lg shadow-lg transition-all flex items-center gap-2 border ${isSplicerActive ? 'bg-indigo-600 text-white border-indigo-400' : 'bg-zinc-800/80 text-indigo-400 border-indigo-900/50 hover:bg-zinc-700'}`}
-                title="Cosmic Splicer (Fusion)"
-            >
-                 <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" /></svg>
-                <span className="text-[10px] md:text-xs font-bold uppercase">{isSplicerActive ? 'Splicer Active' : 'Splicer'}</span>
-            </button>
-
             {/* SONIC POSITIONING SYSTEM BUTTON */}
             <button 
                 onClick={toggleRecording}
@@ -595,6 +587,7 @@ const App: React.FC = () => {
                     <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
                     <span className="text-[10px] md:text-sm font-bold uppercase">Time Travel</span>
                 </button>
+
                 {showToursMenu && (
                      <div className="absolute right-0 mt-2 w-64 bg-zinc-900 border border-zinc-700 rounded-xl shadow-2xl p-2 z-50">
                         <h3 className="text-xs font-black text-gray-400 uppercase tracking-widest px-2 py-2 mb-2 border-b border-zinc-800">Select an Era</h3>
@@ -609,6 +602,38 @@ const App: React.FC = () => {
                             </button>
                         ))}
                      </div>
+                )}
+            </div>
+            {/* MORE: advanced tools (Splicer, Synth Engine) */}
+            <div className="relative">
+                {isMoreOpen && <div className="fixed inset-0 z-30" onClick={() => setIsMoreOpen(false)} />}
+                <button
+                    onClick={() => setIsMoreOpen(!isMoreOpen)}
+                    className="relative z-40 p-2 rounded-lg shadow-lg transition-all flex items-center gap-2 border bg-zinc-800/80 text-gray-300 border-zinc-600 hover:bg-zinc-700"
+                    title="More tools"
+                    aria-expanded={isMoreOpen}
+                >
+                    <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><circle cx="5" cy="12" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="19" cy="12" r="2" /></svg>
+                    <span className="text-[10px] md:text-xs font-bold uppercase">More</span>
+                    {(isSplicerActive || isSynthOpen) && <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 animate-pulse" />}
+                </button>
+                {isMoreOpen && (
+                    <div className="absolute right-0 top-full mt-2 w-64 z-40 bg-zinc-900/95 backdrop-blur-xl border border-zinc-700 rounded-xl shadow-2xl p-1.5">
+                        <button
+                            onClick={() => { setIsSplicerActive(!isSplicerActive); setIsMoreOpen(false); }}
+                            className="w-full text-left p-3 rounded-lg hover:bg-zinc-800 transition-colors"
+                        >
+                            <div className="text-sm font-bold text-white">{isSplicerActive ? 'Close Cosmic Splicer' : 'Cosmic Splicer'}</div>
+                            <div className="text-[11px] text-gray-400">Fuse two bands into a new one</div>
+                        </button>
+                        <button
+                            onClick={() => { setIsSynthOpen(true); setIsMoreOpen(false); }}
+                            className="w-full text-left p-3 rounded-lg hover:bg-zinc-800 transition-colors"
+                        >
+                            <div className="text-sm font-bold text-white">Synth Engine</div>
+                            <div className="text-[11px] text-gray-400">Filter bands by sound</div>
+                        </button>
+                    </div>
                 )}
             </div>
         </div>
@@ -695,6 +720,7 @@ const App: React.FC = () => {
       <main className="flex-1 relative">
         <ForceGraph3D 
             ref={graphRef}
+            timelineYear={timelineYear}
             data={{ nodes, links }} 
             onNodeClick={handleNodeClick}
             onLinkClick={handleLinkClick}
@@ -733,6 +759,31 @@ const App: React.FC = () => {
                     <div className="flex items-center gap-2"><span className="w-2 h-2 rounded-full bg-[#666666] shadow-[0_0_8px_#666666]"></span><span className="text-gray-300">Heavy Metal</span></div>
                     <div className="flex items-center gap-2"><span className="w-2 h-2 rounded-full bg-white shadow-[0_0_8px_white]"></span><span className="text-gray-300">Modern / Special</span></div>
                 </div>
+            </div>
+        )}
+        {/* TIMELINE SCRUBBER: bands formed after the chosen year fade out */}
+        {!activeTour && (
+            <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-10 w-[min(560px,calc(100%-2rem))] bg-zinc-900/80 backdrop-blur-md border border-zinc-700/50 rounded-xl px-4 py-3 shadow-2xl">
+                <div className="flex items-center justify-between mb-2">
+                    <span className="text-[10px] font-bold uppercase tracking-widest text-gray-400">Timeline</span>
+                    <span className="text-xs font-bold text-white">{timelineYear ? `Bands up to ${timelineYear}` : 'All eras'}</span>
+                    <button
+                        onClick={() => setTimelineYear(null)}
+                        disabled={timelineYear === null}
+                        className="text-[10px] font-bold uppercase tracking-widest text-indigo-300 hover:text-white disabled:text-gray-600 disabled:cursor-default"
+                    >All</button>
+                </div>
+                <input
+                    type="range"
+                    min={1930}
+                    max={2025}
+                    step={1}
+                    value={timelineYear ?? 2025}
+                    onChange={(e) => setTimelineYear(parseInt(e.target.value, 10))}
+                    aria-label="Timeline year"
+                    className="w-full accent-indigo-500 cursor-pointer"
+                />
+                <div className="flex justify-between text-[9px] font-mono text-gray-500 mt-1"><span>1930</span><span>1970</span><span>2025</span></div>
             </div>
         )}
       </main>

@@ -22,6 +22,7 @@ export interface BandNode extends SimulationNodeDatum {
   title: string;
   size: number;
   group: number;
+  year?: number; // Formation year: drives the X (time) axis
   tier?: 'core' | 'root' | 'branch'; // Level of Detail: 'core' is always visible, others fade in on zoom
   
   // Coordinates (2D & 3D)

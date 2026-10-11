@@ -52,9 +52,9 @@ const SynthPanel: React.FC<SynthPanelProps> = ({ params, onChange, onReset, matc
     const isActive = Object.values(params).some((v: number) => v > 0);
 
     return (
-        <div className={`absolute left-4 bottom-4 z-30 transition-all duration-500 ease-in-out w-[calc(100vw-32px)] max-w-[340px] ${isOpen ? 'translate-y-0' : 'translate-y-[calc(100%+24px)]'}`}>
-            {/* Toggle Tab */}
-            <div 
+        <div className={`absolute left-4 bottom-4 z-30 transition-all duration-500 ease-in-out w-[calc(100vw-32px)] max-w-[340px] ${isOpen ? 'translate-y-0' : 'translate-y-[calc(100%+24px)] invisible pointer-events-none'}`}>
+            {/* Toggle Tab (closes the panel; opened from the More menu) */}
+            {isOpen && <div 
                 onClick={onToggle}
                 className={`absolute -top-10 left-0 h-10 px-4 flex items-center gap-2 bg-zinc-900 border border-zinc-700 rounded-t-lg cursor-pointer shadow-xl hover:bg-zinc-800 transition-colors ${isOpen ? 'text-indigo-400 border-b-0' : 'text-gray-400'}`}
             >
@@ -65,7 +65,7 @@ const SynthPanel: React.FC<SynthPanelProps> = ({ params, onChange, onReset, matc
                 {isActive && !isOpen && (
                     <span className="w-1.5 h-1.5 rounded-full bg-indigo-500 animate-pulse ml-1"></span>
                 )}
-            </div>
+            </div>}
 
             {/* Main Panel */}
             <div className="w-full bg-zinc-900/95 backdrop-blur-xl border border-zinc-700 rounded-tr-xl rounded-br-xl rounded-bl-xl p-5 shadow-2xl relative">
