@@ -245,7 +245,8 @@ export const exploreLineage = async (targetBand: string, type: 'root' | 'branch'
       - just return the name and the connection details.
 
     If the band is NEW (not in existing list):
-      - Provide full metadata (group, color, title, size).
+      - Provide full metadata (group, color, title, size, year).
+      - "year": the year the band formed, as an integer (e.g. 1968).
       - "tier" should be "root" if type is root, or "branch" if type is branch.
       - "group": 0=Ancestors, 1=60s, 2=70s, 3=Prog, 4=Metal, 5=Thrash, 6=Modern, 7=Cross-Genre.
 
@@ -255,7 +256,7 @@ export const exploreLineage = async (targetBand: string, type: 'root' | 'branch'
         {
           "name": "Band Name",
           "isNew": boolean,
-          "details": { ...only if isNew... group, color, title, size, tier },
+          "details": { ...only if isNew... group, color, title, size, year, tier },
           "connection": {
              "influenceType": "direct" | "stylistic" | "cover" | "member",
              "influenceContext": "Short description of the link",

@@ -1,6 +1,6 @@
 
 import React, { useState, useMemo, useEffect, useRef } from 'react';
-import ForceGraph3D from './components/ForceGraph3D'; // Using the new 3D component
+import ForceGraph3D, { yearToX, laneToY, depthFor } from './components/ForceGraph3D'; // Using the new 3D component
 import BandPanel from './components/BandPanel';
 import SynthPanel from './components/SynthPanel';
 import TourOverlay from './components/TourOverlay';
@@ -9,9 +9,38 @@ import { BandNode, BandLink, SelectionType, TracedMarker, Tour } from './types';
 import { analyzeBandForGraph, exploreLineage, findFusionBand, analyzeAudioContent, hasAiKey } from './services/geminiService';
 import { SynthParams, DEFAULT_SYNTH_PARAMS, calculateSynthScore } from './services/synthService';
 import { findInfluencePath } from './services/pathService';
+import { buildStory } from './services/storyService';
 import AiSettingsModal from './components/AiSettingsModal';
 import TasteOverlay from './components/TasteOverlay';
-import { RosterBand, RosterIndex, getRosterIndex, searchRoster, laneForGenres, rosterBandToNode, lineageNames, influencePairs, normalizeName } from './services/rosterService';
+import HomeMobile from './components/HomeMobile';
+import { RosterBand, RosterIndex, LANE_COLORS, getRosterIndex, searchRoster, laneForGenres, rosterBandToNode, lineageNames, influencePairs, normalizeName } from './services/rosterService';
+
+const linkEnd = (v: string | BandNode) => (typeof v === 'string' ? v : v.id);
+const INFLUENCE_TYPES = ['direct', 'stylistic', 'compositional', 'member', 'cover'] as const;
+
+// Build a graph node from an AI answer, tolerating missing or malformed fields
+const nodeFromAi = (name: string, d: any): BandNode => {
+  const group = Number.isInteger(d?.group) && d.group >= 0 && d.group <= 7 ? d.group : 6;
+  const titleYear = parseInt(String(d?.title ?? '').split('|')[1] ?? '', 10);
+  const year = [Number(d?.year), titleYear].find(y => y >= 1900 && y <= 2030) ?? 1970;
+  const color = typeof d?.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(d.color) ? d.color : LANE_COLORS[group];
+  const size = Math.min(40, Math.max(15, Number(d?.size) || 25));
+  const title = typeof d?.title === 'string' && d.title ? d.title : `? | ${Math.floor(year / 10) * 10}s | Rock`;
+  return { id: name, label: name, group, color, title, size, year, tier: 'core' } as BandNode;
+};
+
+// True on phone-sized screens; the layout switches to a story-first mobile experience
+const useIsMobile = () => {
+  const query = '(max-width: 639px)';
+  const [mobile, setMobile] = useState(() => typeof window !== 'undefined' && window.matchMedia(query).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(query);
+    const onChange = () => setMobile(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+  return mobile;
+};
 
 const App: React.FC = () => {
   const graphRef = useRef<any>(null); // Ref to access ForceGraph3D methods
@@ -49,6 +78,9 @@ const App: React.FC = () => {
   const [isMoreOpen, setIsMoreOpen] = useState(false);
   const [isAiSettingsOpen, setIsAiSettingsOpen] = useState(false);
   const [isTasteOpen, setIsTasteOpen] = useState(false);
+  const isMobile = useIsMobile();
+  const [mobileView, setMobileView] = useState<'home' | 'map'>('home');
+  const showMap = !isMobile || mobileView === 'map'; // On phones the WebGL map only loads when opened
   const [roster, setRoster] = useState<RosterIndex | null>(null);
   const [rosterHits, setRosterHits] = useState<RosterBand[]>([]);
   const [timelineYear, setTimelineYear] = useState<number | null>(null);
@@ -201,7 +233,16 @@ const App: React.FC = () => {
     }
 
     setSelection({ type: 'node', data: node });
-    setSearchTargetId(null); 
+    setSearchTargetId(null);
+    // Show the band with its ancestors and descendants, not a close-up of one sphere
+    const related = new Set<string>();
+    links.forEach(l => {
+        const s = linkEnd(l.source);
+        const t = linkEnd(l.target);
+        if (s === node.id) related.add(t);
+        if (t === node.id) related.add(s);
+    });
+    frameNodes([node, ...nodes.filter(n => related.has(n.id))]);
   };
 
   const handleLinkClick = (link: BandLink, sourceLabel: string, targetLabel: string) => {
@@ -256,75 +297,103 @@ const App: React.FC = () => {
       });
   };
 
-  const handleExploreLineage = async (nodeId: string, type: 'root' | 'branch') => {
-      try {
-          const existingIds = nodes.map(n => n.id);
-          const data = await exploreLineage(nodeId, type, existingIds);
-          
-          if (!data || !data.results) return;
+  // Bring a set of bands into view, leaving room for the band panel on the right
+  const frameNodes = (list: BandNode[]) => {
+      if (!list.length || !graphRef.current) return;
+      const xs = list.map(n => yearToX(n.year ?? 1970));
+      const ys = list.map(n => laneToY(n.group));
+      const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
+      const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+      const spanX = Math.max(...xs) - Math.min(...xs) + 400;
+      const spanY = Math.max(...ys) - Math.min(...ys) + 400;
+      const aspect = window.innerWidth / window.innerHeight;
+      const tan = Math.tan(((graphRef.current.cameraFov?.() ?? 50) / 2) * Math.PI / 180);
+      const dist = Math.max(500, spanY / (2 * tan), spanX / (2 * tan * aspect));
+      const visibleWidth = 2 * tan * dist * aspect;
+      const shift = window.innerWidth >= 640 ? (480 / window.innerWidth) * visibleWidth / 2 : 0;
+      graphRef.current.cameraPosition({ x: cx + shift, y: cy, z: dist }, { x: cx + shift, y: cy, z: 0 }, 1200);
+  };
 
-          const newNodes: BandNode[] = [];
-          const newLinks: BandLink[] = [];
-          const foundIds = new Set<string>();
+  // Find Ancestors / Find Descendants. Known links come first and need no AI key;
+  // the AI adds more bands when a key is set. Always returns a message for the panel.
+  const handleExploreLineage = async (nodeId: string, type: 'root' | 'branch'): Promise<{ message: string }> => {
+      const parent = nodes.find(n => n.id === nodeId);
+      if (!parent) return { message: 'This band is no longer on the map.' };
+      const parentKey = normalizeName(parent.label);
+      const noun = type === 'root' ? 'ancestor' : 'descendant';
 
-          data.results.forEach((res: any) => {
-              const targetId = res.name;
-              foundIds.add(targetId);
-              
-              if (res.isNew) {
-                  // Add New Node
-                  if (!nodes.some(n => n.id === targetId) && !newNodes.some(n => n.id === targetId)) {
-                       // Find parent coordinates to spawn nearby (improves UX)
-                       const parentNode = nodes.find(n => n.id === nodeId);
-                       const spawnX = parentNode ? (parentNode.x || 0) + (Math.random() - 0.5) * 50 : 0;
-                       const spawnY = parentNode ? (parentNode.y || 0) + (Math.random() - 0.5) * 50 : 0;
+      const known = lineageNames(parent.label, influencePairs(nodes, links, roster))[type === 'root' ? 'influencedBy' : 'influenced'];
+      const candidates: { name: string; details?: any; connection?: any }[] = known.map(name => ({ name }));
 
-                       newNodes.push({
-                          id: targetId,
-                          label: targetId,
-                          group: res.details.group,
-                          color: res.details.color,
-                          title: res.details.title,
-                          size: res.details.size,
-                          tier: 'core', // Force visibility
-                          x: spawnX, 
-                          y: spawnY,
-                          z: parentNode?.z || 0
-                       });
+      let note = '';
+      if (hasAiKey()) {
+          try {
+              const data = await exploreLineage(nodeId, type, nodes.map(n => n.id));
+              (Array.isArray(data?.results) ? data.results : []).forEach((r: any) => {
+                  if (typeof r?.name === 'string' && r.name.trim()) {
+                      candidates.push({ name: r.name.trim(), details: r.details, connection: r.connection });
                   }
-              }
-
-              // 2. Handle Link
-              const source = type === 'root' ? targetId : nodeId;
-              const target = type === 'root' ? nodeId : targetId;
-              
-              // Check if link already exists
-              const linkExists = links.some(l => {
-                  const sId = typeof l.source === 'string' ? l.source : (l.source as BandNode).id;
-                  const tId = typeof l.target === 'string' ? l.target : (l.target as BandNode).id;
-                  return sId === source && tId === target;
               });
-
-              if (!linkExists) {
-                  newLinks.push({
-                      source,
-                      target,
-                      width: res.connection.width,
-                      influenceType: res.connection.influenceType,
-                      influenceContext: res.connection.influenceContext
-                  });
-              }
-          });
-
-          if (newNodes.length > 0) setNodes(prev => [...prev, ...newNodes]);
-          if (newLinks.length > 0) setLinks(prev => [...prev, ...newLinks]);
-          
-          // Trigger Highlight Mode for found bands
-          setHighlightedNodeIds(foundIds);
-
-      } catch (e) {
-          console.error("Lineage exploration failed", e);
+          } catch (e) {
+              console.error('Lineage exploration failed', e);
+              note = "The AI couldn't be reached, so this shows known links only.";
+          }
+      } else {
+          note = 'Add an OpenRouter key in More → AI settings to discover more bands.';
       }
+
+      const byKey = new Map(nodes.map(n => [normalizeName(n.label), n]));
+      const seen = new Set<string>([parentKey]);
+      const newNodes: BandNode[] = [];
+      const newLinks: BandLink[] = [];
+      const found: BandNode[] = [];
+
+      for (const c of candidates) {
+          const key = normalizeName(c.name);
+          if (seen.has(key)) continue;
+          seen.add(key);
+          if (found.length >= 8) break;
+
+          let node = byKey.get(key);
+          if (!node) {
+              const catalogueBand = roster?.byKey.get(key);
+              if (catalogueBand) node = rosterBandToNode(catalogueBand, laneForGenres(catalogueBand.genres));
+              else if (c.details) node = nodeFromAi(c.name, c.details);
+          }
+          if (!node) continue; // Nothing to place it with: skip rather than add a broken node
+
+          if (!byKey.has(key)) {
+              newNodes.push(node);
+              byKey.set(key, node);
+          }
+          found.push(node);
+
+          // Ancestors point at the band, descendants point away from it
+          const source = type === 'root' ? node.id : parent.id;
+          const target = type === 'root' ? parent.id : node.id;
+          const exists = [...links, ...newLinks].some(l => linkEnd(l.source) === source && linkEnd(l.target) === target);
+          if (!exists) {
+              const kind = INFLUENCE_TYPES.find(t => t === c.connection?.influenceType) ?? 'stylistic';
+              newLinks.push({
+                  source,
+                  target,
+                  width: Math.min(5, Math.max(1, Number(c.connection?.width) || 2)),
+                  influenceType: kind,
+                  influenceContext: typeof c.connection?.influenceContext === 'string' && c.connection.influenceContext
+                      ? c.connection.influenceContext
+                      : 'Known link',
+              });
+          }
+      }
+
+      if (newNodes.length) setNodes(prev => [...prev, ...newNodes]);
+      if (newLinks.length) setLinks(prev => [...prev, ...newLinks]);
+      setHighlightedNodeIds(new Set(found.map(n => n.id)));
+      frameNodes([parent, ...found]);
+
+      if (!found.length) return { message: `No ${noun}s found yet. ${note}`.trim() };
+      const names = found.map(n => n.label).join(', ');
+      return { message: `${found.length} ${noun}${found.length === 1 ? '' : 's'}: ${names}. ${note}`.trim() };
   };
 
   // Filter nodes for search autocomplete
@@ -361,6 +430,30 @@ const App: React.FC = () => {
     setNodes(prev => [...prev, node]);
     if (newLinks.length) setLinks(prev => [...prev, ...newLinks]);
     setSearchTargetId(node.id);
+    if (!graphRef.current) setSelection({ type: 'node', data: node }); // No map mounted (phone home): open the story directly
+  };
+
+  const openMapBand = (id: string) => {
+    const band = nodes.find(n => n.id === id);
+    if (!band) return;
+    setSearchTerm('');
+    handleNodeClick(band);
+  };
+
+  // Phone: leave the story and see the band with its relations on the map
+  const showOnMap = () => {
+    if (selection?.type !== 'node') return;
+    const band = selection.data;
+    const related = new Set<string>([band.id]);
+    links.forEach(l => {
+      if (linkEnd(l.source) === band.id) related.add(linkEnd(l.target));
+      if (linkEnd(l.target) === band.id) related.add(linkEnd(l.source));
+    });
+    setHighlightedNodeIds(related);
+    setSelection(null);
+    setMobileView('map');
+    // The map mounts first; frame it once it exists
+    window.setTimeout(() => frameNodes(nodes.filter(n => related.has(n.id))), 800);
   };
 
   // Open a band by name: select it if it is on the map, otherwise add it from the catalogue
@@ -368,20 +461,30 @@ const App: React.FC = () => {
     const key = normalizeName(name);
     const onMap = nodes.find(n => normalizeName(n.label) === key);
     if (onMap) {
-      setSearchTargetId(onMap.id);
+      handleNodeClick(onMap);
       return;
     }
     const band = roster?.byKey.get(key);
     if (band) addRosterBand(band);
   };
 
+  const story = useMemo(() => {
+    if (selection?.type !== 'node') return undefined;
+    return { ...buildStory(selection.data, nodes, links), onOpen: openBandByName };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selection, links, nodes]);
+
   const lineage = useMemo(() => {
     if (selection?.type !== 'node') return undefined;
     const names = lineageNames(selection.data.label, influencePairs(nodes, links, roster));
+    // The story already covers bands on the map; keep only the catalogue-only names here
+    const inStory = new Set([...(story?.cameFrom ?? []), ...(story?.ledTo ?? [])].map(i => normalizeName(i.name)));
+    names.influencedBy = names.influencedBy.filter(n => !inStory.has(normalizeName(n)));
+    names.influenced = names.influenced.filter(n => !inStory.has(normalizeName(n)));
     return { ...names, onOpen: openBandByName };
     // openBandByName reads the latest map and catalogue, which the deps below cover
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selection, links, nodes, roster]);
+  }, [selection, links, nodes, roster, story]);
 
   const filteredNodes = searchTerm 
     ? nodes.filter(n => n.label.toLowerCase().includes(searchTerm.toLowerCase()))
@@ -627,14 +730,82 @@ const App: React.FC = () => {
       }
   };
 
+  // More: advanced tools (Splicer, Synth Engine, My taste, AI settings); also holds the phone-only tools
+  const moreMenu = (
+            <div className="relative">
+                {isMoreOpen && <div className="fixed inset-0 z-30" onClick={() => setIsMoreOpen(false)} />}
+                <button
+                    onClick={() => setIsMoreOpen(!isMoreOpen)}
+                    className="relative z-40 p-2 rounded-lg shadow-lg transition-all flex items-center gap-2 border bg-zinc-800/80 text-gray-300 border-zinc-600 hover:bg-zinc-700"
+                    title="More tools"
+                    aria-expanded={isMoreOpen}
+                >
+                    <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><circle cx="5" cy="12" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="19" cy="12" r="2" /></svg>
+                    <span className="text-[10px] md:text-xs font-bold uppercase">More</span>
+                    {(isSplicerActive || isSynthOpen || isDirectionsActive) && <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 animate-pulse" />}
+                </button>
+                {isMoreOpen && (
+                    <div className="absolute right-0 top-full mt-2 w-64 z-40 bg-zinc-900/95 backdrop-blur-xl border border-zinc-700 rounded-xl shadow-2xl p-1.5">
+                    {/* Phone only: the tools that are hidden from the top bar */}
+                    <div className="sm:hidden mb-1 pb-1 border-b border-zinc-800">
+                        <button onClick={() => { handleReset(); setIsMoreOpen(false); }} className="w-full text-left p-3 rounded-lg hover:bg-zinc-800"><div className="text-sm font-bold text-white">Reset view</div></button>
+                        <button onClick={() => { setShowAddModal(true); setIsMoreOpen(false); }} className="w-full text-left p-3 rounded-lg hover:bg-zinc-800"><div className="text-sm font-bold text-white">Add a band</div></button>
+                        <button onClick={() => { toggleRecording(); setIsMoreOpen(false); }} className="w-full text-left p-3 rounded-lg hover:bg-zinc-800"><div className="text-sm font-bold text-white">{isRecording ? 'Stop listening' : 'Listen to identify a song'}</div></button>
+                        {TOURS.map(tour => (
+                            <button key={tour.id} onClick={() => { startTour(tour); setIsMoreOpen(false); }} className="w-full text-left p-3 rounded-lg hover:bg-zinc-800">
+                                <div className="text-sm font-bold text-white">Tour: {tour.title}</div>
+                            </button>
+                        ))}
+                        <button onClick={() => { setShowHelp(true); setIsMoreOpen(false); }} className="w-full text-left p-3 rounded-lg hover:bg-zinc-800"><div className="text-sm font-bold text-white">Help</div></button>
+                    </div>
+                        <button
+                            onClick={() => { setIsTasteOpen(true); setIsMoreOpen(false); }}
+                            className="w-full text-left p-3 rounded-lg hover:bg-zinc-800 transition-colors"
+                        >
+                            <div className="text-sm font-bold text-white">My taste</div>
+                            <div className="text-[11px] text-gray-400">Bands you love, and what they share with others</div>
+                        </button>
+                        <button
+                            onClick={() => { setIsAiSettingsOpen(true); setIsMoreOpen(false); }}
+                            className="w-full text-left p-3 rounded-lg hover:bg-zinc-800 transition-colors"
+                        >
+                            <div className="text-sm font-bold text-white">AI settings</div>
+                            <div className="text-[11px] text-gray-400">{hasAiKey() ? 'OpenRouter key set' : 'Add an OpenRouter key to turn on AI'}</div>
+                        </button>
+                        <button
+                            onClick={() => { setIsSplicerActive(false); setIsDirectionsActive(true); setIsMoreOpen(false); }}
+                            className="w-full text-left p-3 rounded-lg hover:bg-zinc-800 transition-colors"
+                        >
+                            <div className="text-sm font-bold text-white">Directions</div>
+                            <div className="text-[11px] text-gray-400">Find the influence route between two bands</div>
+                        </button>
+                        <button
+                            onClick={() => { exitDirections(); setIsSplicerActive(!isSplicerActive); setIsMoreOpen(false); }}
+                            className="w-full text-left p-3 rounded-lg hover:bg-zinc-800 transition-colors"
+                        >
+                            <div className="text-sm font-bold text-white">{isSplicerActive ? 'Close Cosmic Splicer' : 'Cosmic Splicer'}</div>
+                            <div className="text-[11px] text-gray-400">Fuse two bands into a new one</div>
+                        </button>
+                        <button
+                            onClick={() => { setIsSynthOpen(true); setIsMoreOpen(false); }}
+                            className="w-full text-left p-3 rounded-lg hover:bg-zinc-800 transition-colors"
+                        >
+                            <div className="text-sm font-bold text-white">Synth Engine</div>
+                            <div className="text-[11px] text-gray-400">Filter bands by sound</div>
+                        </button>
+                    </div>
+                )}
+            </div>
+  );
+
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-[#050505] font-sans selection:bg-indigo-500 selection:text-white">
       
       {/* Responsive Controls Area */}
-      <div className="absolute top-32 sm:top-4 right-4 left-4 sm:left-auto z-40 flex flex-col sm:flex-row sm:items-start gap-3 pointer-events-none">
+      <div className={`absolute top-16 sm:top-4 right-4 left-4 sm:left-auto ${isMobile && mobileView === 'home' ? 'hidden' : ''} ${selection ? 'sm:right-[496px] sm:flex-col sm:items-end' : 'sm:flex-row sm:items-start'} z-40 flex flex-col gap-3 pointer-events-none transition-[right] duration-300`}>
         
         {/* Row 1: Reset, Status & Tours */}
-        <div className="flex flex-wrap sm:flex-nowrap gap-2 justify-end w-full sm:w-auto sm:shrink-0 pointer-events-auto order-2 sm:order-1">
+        <div className={`max-sm:hidden flex flex-wrap sm:flex-nowrap gap-2 justify-end w-full sm:w-auto sm:shrink-0 pointer-events-auto order-2 ${selection ? 'sm:order-2' : 'sm:order-1'}`}>
             
             {/* RESET BUTTON */}
             <button 
@@ -708,63 +879,21 @@ const App: React.FC = () => {
                      </div>
                 )}
             </div>
-            {/* MORE: advanced tools (Splicer, Synth Engine) */}
-            <div className="relative">
-                {isMoreOpen && <div className="fixed inset-0 z-30" onClick={() => setIsMoreOpen(false)} />}
-                <button
-                    onClick={() => setIsMoreOpen(!isMoreOpen)}
-                    className="relative z-40 p-2 rounded-lg shadow-lg transition-all flex items-center gap-2 border bg-zinc-800/80 text-gray-300 border-zinc-600 hover:bg-zinc-700"
-                    title="More tools"
-                    aria-expanded={isMoreOpen}
-                >
-                    <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><circle cx="5" cy="12" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="19" cy="12" r="2" /></svg>
-                    <span className="text-[10px] md:text-xs font-bold uppercase">More</span>
-                    {(isSplicerActive || isSynthOpen || isDirectionsActive) && <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 animate-pulse" />}
-                </button>
-                {isMoreOpen && (
-                    <div className="absolute right-0 top-full mt-2 w-64 z-40 bg-zinc-900/95 backdrop-blur-xl border border-zinc-700 rounded-xl shadow-2xl p-1.5">
-                        <button
-                            onClick={() => { setIsTasteOpen(true); setIsMoreOpen(false); }}
-                            className="w-full text-left p-3 rounded-lg hover:bg-zinc-800 transition-colors"
-                        >
-                            <div className="text-sm font-bold text-white">My taste</div>
-                            <div className="text-[11px] text-gray-400">Bands you love, and what they share with others</div>
-                        </button>
-                        <button
-                            onClick={() => { setIsAiSettingsOpen(true); setIsMoreOpen(false); }}
-                            className="w-full text-left p-3 rounded-lg hover:bg-zinc-800 transition-colors"
-                        >
-                            <div className="text-sm font-bold text-white">AI settings</div>
-                            <div className="text-[11px] text-gray-400">{hasAiKey() ? 'OpenRouter key set' : 'Add an OpenRouter key to turn on AI'}</div>
-                        </button>
-                        <button
-                            onClick={() => { setIsSplicerActive(false); setIsDirectionsActive(true); setIsMoreOpen(false); }}
-                            className="w-full text-left p-3 rounded-lg hover:bg-zinc-800 transition-colors"
-                        >
-                            <div className="text-sm font-bold text-white">Directions</div>
-                            <div className="text-[11px] text-gray-400">Find the influence route between two bands</div>
-                        </button>
-                        <button
-                            onClick={() => { exitDirections(); setIsSplicerActive(!isSplicerActive); setIsMoreOpen(false); }}
-                            className="w-full text-left p-3 rounded-lg hover:bg-zinc-800 transition-colors"
-                        >
-                            <div className="text-sm font-bold text-white">{isSplicerActive ? 'Close Cosmic Splicer' : 'Cosmic Splicer'}</div>
-                            <div className="text-[11px] text-gray-400">Fuse two bands into a new one</div>
-                        </button>
-                        <button
-                            onClick={() => { setIsSynthOpen(true); setIsMoreOpen(false); }}
-                            className="w-full text-left p-3 rounded-lg hover:bg-zinc-800 transition-colors"
-                        >
-                            <div className="text-sm font-bold text-white">Synth Engine</div>
-                            <div className="text-[11px] text-gray-400">Filter bands by sound</div>
-                        </button>
-                    </div>
-                )}
-            </div>
+            {moreMenu}
         </div>
 
         {/* Row 2: Actions & Search */}
-        <div className="flex gap-2 w-full sm:w-auto pointer-events-auto order-1 sm:order-2">
+        <div className={`flex gap-2 w-full sm:w-auto pointer-events-auto order-1 ${selection ? 'sm:order-1' : 'sm:order-2'}`}>
+            {/* Phone: back to the start screen */}
+            <button
+                onClick={() => { setSelection(null); setHighlightedNodeIds(new Set()); setMobileView('home'); }}
+                className="sm:hidden shrink-0 flex items-center gap-1 bg-zinc-800 text-gray-200 border border-zinc-700 rounded-lg px-3 text-xs font-bold"
+                aria-label="Back to start"
+            >
+                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" /></svg>
+                Home
+            </button>
+
             {/* Search Bar */}
             <div className="relative group flex-grow sm:flex-grow-0 sm:w-64 md:w-80">
                 <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
@@ -811,7 +940,7 @@ const App: React.FC = () => {
             <button 
                 onClick={() => setShowAddModal(true)}
                 disabled={!!activeTour}
-                className="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed text-white p-2 rounded-lg border border-indigo-500 shadow-lg transition-all flex items-center justify-center flex-shrink-0"
+                className="max-sm:hidden bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed text-white p-2 rounded-lg border border-indigo-500 shadow-lg transition-all flex items-center justify-center flex-shrink-0"
                 title="Add a new band"
             >
                 <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
@@ -823,16 +952,31 @@ const App: React.FC = () => {
             {/* Help */}
             <button 
                 onClick={() => setShowHelp(true)}
-                className="bg-zinc-800 hover:bg-zinc-700 text-gray-300 rounded-lg p-2 border border-zinc-700 transition-colors shadow-lg flex-shrink-0"
+                className="max-sm:hidden bg-zinc-800 hover:bg-zinc-700 text-gray-300 rounded-lg p-2 border border-zinc-700 transition-colors shadow-lg flex-shrink-0"
                 title="Help"
             >
                 <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                 </svg>
             </button>
+            <div className="sm:hidden">{moreMenu}</div>
         </div>
       </div>
 
+      {isMobile && mobileView === 'home' && (
+          <HomeMobile
+              nodes={nodes}
+              searchTerm={searchTerm}
+              onSearchChange={setSearchTerm}
+              mapMatches={filteredNodes}
+              catalogueMatches={rosterHits}
+              onOpenBand={openMapBand}
+              onAddFromCatalogue={(band) => { addRosterBand(band); setSearchTerm(''); }}
+              onOpenTaste={() => setIsTasteOpen(true)}
+              onOpenMap={() => setMobileView('map')}
+              onOpenSettings={() => setIsAiSettingsOpen(true)}
+          />
+      )}
       {isAiSettingsOpen && <AiSettingsModal onClose={() => setIsAiSettingsOpen(false)} />}
       {isTasteOpen && (
           <TasteOverlay
@@ -890,8 +1034,10 @@ const App: React.FC = () => {
 
       {/* Main Graph Area */}
       <main className="flex-1 relative">
+        {showMap && (
         <ForceGraph3D 
             ref={graphRef}
+            compact={isMobile}
             timelineYear={timelineYear}
             data={{ nodes, links }} 
             onNodeClick={handleNodeClick}
@@ -906,6 +1052,7 @@ const App: React.FC = () => {
             highlightedNodeIds={isDirectionsActive ? undefined : highlightedNodeIds} // AI discoveries
             routeNodeIds={isDirectionsActive ? highlightedNodeIds : undefined} // Directions route
         />
+        )}
         
         {/* Tour Overlay */}
         {activeTour && (
@@ -921,7 +1068,7 @@ const App: React.FC = () => {
         )}
         
         {/* Legend Overlay */}
-        {!activeTour && !isSynthOpen && (
+        {showMap && !activeTour && !isSynthOpen && (
             <div className="absolute bottom-6 left-6 bg-zinc-900/80 backdrop-blur-md p-4 rounded-xl border border-zinc-700/50 shadow-2xl pointer-events-none sm:pointer-events-auto hidden sm:block z-10">
                 <h3 className="text-gray-400 text-[10px] font-bold uppercase tracking-widest mb-3 border-b border-zinc-700 pb-2">Eras & Genres</h3>
                 <div className="grid grid-cols-2 gap-x-6 gap-y-2 text-xs">
@@ -935,7 +1082,7 @@ const App: React.FC = () => {
             </div>
         )}
         {/* TIMELINE SCRUBBER: bands formed after the chosen year fade out */}
-        {!activeTour && (
+        {showMap && !activeTour && (
             <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-10 w-[min(560px,calc(100%-2rem))] bg-zinc-900/80 backdrop-blur-md border border-zinc-700/50 rounded-xl px-4 py-3 shadow-2xl">
                 <div className="flex items-center justify-between mb-2">
                     <span className="text-[10px] font-bold uppercase tracking-widest text-gray-400">Timeline</span>
@@ -982,6 +1129,8 @@ const App: React.FC = () => {
           tracedMarker={tracedMarker}
           onExploreLineage={handleExploreLineage}
           lineage={lineage}
+          story={story}
+          onShowOnMap={isMobile ? showOnMap : undefined}
       />
 
       {/* Add Band Modal */}

@@ -85,11 +85,13 @@ export const genresForNode = (node: BandNode): string[] => {
 
 export const decadeOf = (year: number | undefined | null) => (year ? Math.floor(year / 10) * 10 : null);
 
+export const LANE_COLORS = ['#ff4444', '#4444ff', '#ffaa00', '#aa00aa', '#666666', '#4444ff', '#ffffff', '#333333'];
+
 // Map a catalogue band to a graph node, so it can be added to the 3D map
 export const rosterBandToNode = (band: RosterBand, lane: number): BandNode => ({
   id: band.name,
   label: band.name,
-  color: ['#ff4444', '#4444ff', '#ffaa00', '#aa00aa', '#666666', '#4444ff', '#ffffff', '#333333'][lane] ?? '#ffffff',
+  color: LANE_COLORS[lane] ?? '#ffffff',
   title: `${band.country ?? '?'} | ${decadeOf(band.year)}s | ${band.genres.slice(0, 2).join(', ') || 'Rock'}`,
   size: 20,
   group: lane,

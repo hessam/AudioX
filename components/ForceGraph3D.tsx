@@ -19,6 +19,7 @@ interface ForceGraph3DProps {
   highlightedNodeIds?: Set<string>; // New Prop for AI Discoveries (gold, enlarged)
   routeNodeIds?: Set<string>; // Directions route (gold, not enlarged)
   timelineYear?: number | null; // Bands formed after this year are dimmed
+  compact?: boolean; // Phone mode: bigger nodes and labels, touch-friendly camera
 }
 
 // --- LAYOUT: time runs left to right, genre lanes run top to bottom ---
@@ -26,10 +27,10 @@ const MIN_YEAR = 1930;
 const MAX_YEAR = 2025;
 const X_SPAN = 1800;   // width of the time axis in scene units
 const LANE_GAP = 150;  // vertical distance between genre lanes
-const yearToX = (year: number) => -X_SPAN / 2 + ((year - MIN_YEAR) / (MAX_YEAR - MIN_YEAR)) * X_SPAN;
-const laneToY = (group: number) => (3.5 - group) * LANE_GAP;
+export const yearToX = (year: number) => -X_SPAN / 2 + ((year - MIN_YEAR) / (MAX_YEAR - MIN_YEAR)) * X_SPAN;
+export const laneToY = (group: number) => (3.5 - group) * LANE_GAP;
 // Small stable depth offset so bands from the same year and lane don't stack
-const depthFor = (id: string) => {
+export const depthFor = (id: string) => {
   let h = 0;
   for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) | 0;
   return (Math.abs(h) % 160) - 80;
@@ -41,7 +42,11 @@ interface LabelEntry {
   sprite: THREE.Sprite;
   variants: Map<string, LabelTexture>;
   wantVisible: boolean; // Wanted by the current state; screen-space collisions can still hide it
-  active: boolean;      // Selected, hovered, discovered or on a route: never hidden by collisions
+  rank: number;         // Collision priority: hovered 3, selected 2, discovered/route 1, others 0
+  priority: number;     // Tie-break within a rank: bigger bands win
+  baseOpacity: number;  // Opacity when fully shown
+  alpha: number;        // Current opacity; eased toward the target so labels fade instead of blinking
+  shown: boolean;       // Was shown last frame (drives the hysteresis margin)
 }
 
 interface ScreenBox { x0: number; x1: number; y0: number; y1: number }
@@ -117,13 +122,15 @@ const ForceGraph = forwardRef<any, ForceGraph3DProps>(({
   synthResults,
   highlightedNodeIds,
   routeNodeIds,
-  timelineYear = null
+  timelineYear = null,
+  compact = false
 }, ref) => {
   // Gold glow applies to both discoveries and route bands; only discoveries grow
   const glowIds = useMemo(() => new Set([...(highlightedNodeIds ?? []), ...(routeNodeIds ?? [])]), [highlightedNodeIds, routeNodeIds]);
   const fgRef = useRef<any>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const [hoveredNode, setHoveredNode] = useState<BandNode | null>(null);
+  const hoverClearTimer = useRef<number | undefined>(undefined);
   const isSynthActive = !!synthResults;
 
   // Expose internal ref methods to parent
@@ -133,7 +140,8 @@ const ForceGraph = forwardRef<any, ForceGraph3DProps>(({
       },
       d3Force: (name: string, force: any) => {
           if (fgRef.current) fgRef.current.d3Force(name, force);
-      }
+      },
+      cameraFov: (): number => fgRef.current?.camera()?.fov ?? 50
   }));
 
   // --- SPACE KEY PANNING LOGIC ---
@@ -273,8 +281,19 @@ const ForceGraph = forwardRef<any, ForceGraph3DProps>(({
     buildTimeAxis(scene);
     // Cap pixel density: big win on retina screens with little visible loss
     fgRef.current.renderer().setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
-    // Frame the whole timeline on load
-    fgRef.current.cameraPosition({ x: 0, y: 0, z: 2100 }, { x: 0, y: 0, z: 0 }, 0);
+    if (compact) {
+      // One finger pans, two fingers pinch to zoom. Start on the busiest decades, not the whole timeline.
+      const controls = fgRef.current.controls();
+      if (controls?.touches) {
+        controls.touches.ONE = THREE.TOUCH.PAN;
+        controls.touches.TWO = THREE.TOUCH.DOLLY_PAN;
+        controls.screenSpacePanning = true;
+      }
+      fgRef.current.cameraPosition({ x: -50, y: 0, z: 1300 }, { x: -50, y: 0, z: 0 }, 0);
+    } else {
+      // Frame the whole timeline on load
+      fgRef.current.cameraPosition({ x: 0, y: 0, z: 2100 }, { x: 0, y: 0, z: 0 }, 0);
+    }
   }, []); 
 
   // --- CAMERA CONTROL ---
@@ -284,19 +303,14 @@ const ForceGraph = forwardRef<any, ForceGraph3DProps>(({
     if (effectiveTargetId && fgRef.current) {
       const node = data.nodes.find(n => n.id === effectiveTargetId);
       if (node) {
-        const distance = isTourActive ? 80 : 150;
-        const x = node.x || 0;
-        const y = node.y || 0;
-        const z = node.z || 0;
-
-        fgRef.current.cameraPosition(
-          { x: x, y: y + 20, z: z + distance }, 
-          { x: x, y: y, z: z }, 
-          isTourActive ? 2500 : 1000 
-        );
-
-        if(!isTourActive) {
-            setTimeout(() => onNodeClick(node), 200);
+        if (isTourActive) {
+          const x = node.x || 0;
+          const y = node.y || 0;
+          const z = node.z || 0;
+          fgRef.current.cameraPosition({ x, y: y + 20, z: z + 80 }, { x, y, z }, 2500);
+        } else {
+          // Selecting a band frames it with its relations (done by the app), not a close-up
+          onNodeClick(node);
         }
       }
     }
@@ -331,6 +345,7 @@ const ForceGraph = forwardRef<any, ForceGraph3DProps>(({
     hasMarker,
     isNeighbor,
     timelineYear,
+    compact,
   };
 
   const styleLabel = (node: BandNode, entry: LabelEntry) => {
@@ -362,15 +377,16 @@ const ForceGraph = forwardRef<any, ForceGraph3DProps>(({
 
     const sprite = entry.sprite;
     entry.wantVisible = visible;
-    entry.active = active;
+    entry.rank = hovered ? 3 : selected ? 2 : highlighted ? 1 : 0;
+    entry.priority = node.size;
+    entry.baseOpacity = active ? 1 : 0.85;
     if (sprite.material.map !== variant.tex) {
       sprite.material.map = variant.tex;
       sprite.material.needsUpdate = true;
     }
-    const scaleDiv = active ? 10 : 4; // Default labels were too small to read
+    const scaleDiv = (active ? 5 : 4) / (st.compact ? 1.7 : 1); // Active labels are larger than normal ones; bigger again on phones
     sprite.scale.set(variant.width / scaleDiv, variant.height / scaleDiv, 1);
     sprite.position.set(0, active ? -node.size - 10 : -node.size - 4, 0);
-    sprite.material.opacity = active ? 1 : 0.85;
     sprite.material.depthTest = !active;
     sprite.renderOrder = active ? 999 : 0;
   };
@@ -380,15 +396,17 @@ const ForceGraph = forwardRef<any, ForceGraph3DProps>(({
     if (!entry) {
       const base = makeLabelTexture(node.label, 24, 'rgba(255, 255, 255, 0.9)');
       const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: base.tex, transparent: true, depthWrite: false }));
-      entry = { sprite, variants: new Map([['24|rgba(255, 255, 255, 0.9)|', base]]), wantVisible: true, active: false };
+      entry = { sprite, variants: new Map([['24|rgba(255, 255, 255, 0.9)|', base]]), wantVisible: true, rank: 0, priority: 0, baseOpacity: 0.85, alpha: 0, shown: false };
       labelCache.current.set(node.id, entry);
     }
     styleLabel(node, entry);
     return entry.sprite;
   };
 
-  // Runs every frame: projects labels to the screen and hides the lower-priority
-  // ones that would overlap. Active labels always stay visible.
+  // Runs every frame. Places labels by priority (hovered, selected, discovered, then bigger
+  // bands) so overlapping labels never fight over the same spot. Two things stop flicker:
+  // visibility eases in and out instead of switching, and a small margin keeps a label's
+  // state from flipping when two labels touch by a pixel or two.
   const resolveLabels = useCallback(() => {
     const fg = fgRef.current;
     if (!fg) return;
@@ -399,9 +417,8 @@ const ForceGraph = forwardRef<any, ForceGraph3DProps>(({
     const h = renderer.domElement.clientHeight;
     const pos = new THREE.Vector3();
 
-    const candidates: { entry: LabelEntry; box: ScreenBox }[] = [];
-    labelCache.current.forEach(entry => {
-      entry.sprite.visible = false;
+    const candidates: { id: string; entry: LabelEntry; box: ScreenBox }[] = [];
+    labelCache.current.forEach((entry, id) => {
       if (!entry.wantVisible) return;
       entry.sprite.getWorldPosition(pos);
       const dist = pos.distanceTo(camera.position);
@@ -413,20 +430,36 @@ const ForceGraph = forwardRef<any, ForceGraph3DProps>(({
       const cy = (1 - pos.y) / 2 * h;
       const bw = entry.sprite.scale.x * pxPerUnit;
       const bh = entry.sprite.scale.y * pxPerUnit * 0.6; // Canvas has padding; the text is shorter than its box
-      candidates.push({ entry, box: { x0: cx - bw / 2, x1: cx + bw / 2, y0: cy - bh / 2, y1: cy + bh / 2 } });
+      candidates.push({ id, entry, box: { x0: cx - bw / 2, x1: cx + bw / 2, y0: cy - bh / 2, y1: cy + bh / 2 } });
     });
 
-    candidates.sort((a, b) => Number(b.entry.active) - Number(a.entry.active));
+    // Fixed order: the same labels win every frame, whatever the camera does
+    candidates.sort((a, b) => b.entry.rank - a.entry.rank || b.entry.priority - a.entry.priority || (a.id < b.id ? -1 : 1));
+
     const placed: ScreenBox[] = [];
-    candidates.forEach(({ entry, box }) => {
-      if (entry.active) {
-        entry.sprite.visible = true;
+    const shownNow = new Set<LabelEntry>();
+    for (const { entry, box } of candidates) {
+      if (entry.rank >= 3) { // The hovered label always shows
+        shownNow.add(entry);
         placed.push(box);
-        return;
+        continue;
       }
-      if (placed.some(o => boxesOverlap(o, box))) return;
-      entry.sprite.visible = true;
+      // Hysteresis: shown labels need a clear overlap to be hidden, hidden ones a clear gap to return
+      const m = entry.shown ? -3 : 3;
+      const test = { x0: box.x0 - m, x1: box.x1 + m, y0: box.y0 - m, y1: box.y1 + m };
+      if (placed.some(o => boxesOverlap(o, test))) continue;
+      shownNow.add(entry);
       placed.push(box);
+    }
+
+    labelCache.current.forEach(entry => {
+      const show = shownNow.has(entry);
+      const target = show ? entry.baseOpacity : 0;
+      entry.alpha += (target - entry.alpha) * 0.3;
+      if (Math.abs(target - entry.alpha) < 0.02) entry.alpha = target;
+      entry.shown = show;
+      entry.sprite.material.opacity = entry.alpha;
+      entry.sprite.visible = entry.alpha > 0;
     });
   }, []);
 
@@ -450,6 +483,8 @@ const ForceGraph = forwardRef<any, ForceGraph3DProps>(({
       if (entry) styleLabel(node, entry);
     });
   }, [data.nodes, selectedNodeId, hoveredNode, glowIds, isTourActive, focusedNodeId, isSynthActive, synthResults, tracedMarker, timelineYear]);
+
+  useEffect(() => () => window.clearTimeout(hoverClearTimer.current), []);
 
   useEffect(() => {
     const cache = labelCache.current;
@@ -481,14 +516,14 @@ const ForceGraph = forwardRef<any, ForceGraph3DProps>(({
     <div ref={containerRef} className="w-full h-full bg-[#050505] relative overflow-hidden cursor-grab active:cursor-grabbing">
         <div className="absolute top-4 left-4 z-10 pointer-events-none select-none">
             <div className="flex flex-col items-start">
-                <h1 className="text-4xl md:text-5xl font-black text-white tracking-tighter mix-blend-screen leading-none">
+                <h1 className="text-2xl sm:text-4xl md:text-5xl font-black text-white tracking-tighter mix-blend-screen leading-none">
                     AUDIO<span className="text-indigo-500">X</span>
                 </h1>
-                <p className="text-indigo-400 text-[10px] md:text-xs font-mono tracking-[0.2em] mt-1 ml-0.5 uppercase">
+                <p className="hidden sm:block text-indigo-400 text-[10px] md:text-xs font-mono tracking-[0.2em] mt-1 ml-0.5 uppercase">
                     Map the DNA of rock &amp; metal
                 </p>
             </div>
-            <div className="mt-2 flex items-center gap-2">
+            <div className="mt-2 hidden sm:flex items-center gap-2">
                <span className="bg-zinc-900/80 text-gray-400 text-[9px] px-2 py-0.5 rounded border border-zinc-800 backdrop-blur-sm">
                  SPACE + DRAG TO PAN
                </span>
@@ -510,19 +545,27 @@ const ForceGraph = forwardRef<any, ForceGraph3DProps>(({
             `}
             
             onNodeHover={(node: BandNode | null) => {
-                setHoveredNode(node);
+                window.clearTimeout(hoverClearTimer.current);
+                if (node) {
+                    setHoveredNode(node);
+                } else {
+                    // A short delay bridges the gap when the pointer slides between overlapping nodes
+                    hoverClearTimer.current = window.setTimeout(() => setHoveredNode(null), 120);
+                }
                 // Also update cursor
                 if (containerRef.current) {
                     containerRef.current.style.cursor = node ? 'pointer' : 'grab';
                 }
             }}
 
-            nodeResolution={16} 
+            nodeResolution={16}
+            nodeRelSize={compact ? 9 : 4} // Phones need bigger targets to tap
+            {...(compact ? { controlType: 'orbit' as const } : {})}
             nodeColor={getNodeColor}
             
             nodeVal={(node) => {
                 let size = node.size * 0.5; 
-                if (highlightedNodeIds?.has(node.id)) size *= 1.8; // Bigger discovery
+                if (highlightedNodeIds?.has(node.id)) size *= 1.3; // Slightly bigger discovery
                 if (isTourActive && focusedNodeId && node.id === focusedNodeId) size *= 1.5;
                 if (isSynthActive && isSynthMatch(node)) size += (getSynthScore(node as BandNode) * 3);
                 if (selectedNodeId === node.id) size *= 1.2; 
@@ -533,18 +576,7 @@ const ForceGraph = forwardRef<any, ForceGraph3DProps>(({
             nodeThreeObjectExtend={true}
             nodeThreeObject={nodeThreeObject}
 
-            onNodeClick={(node) => {
-                const distance = 320; // Far enough to see the band in context on the timeline
-                if(node.x && node.y && node.z !== undefined && fgRef.current) {
-                    const distRatio = 1 + distance/Math.hypot(node.x, node.y, node.z);
-                    fgRef.current.cameraPosition(
-                        { x: node.x * distRatio, y: node.y * distRatio, z: node.z * distRatio },
-                        { x: node.x, y: node.y, z: node.z },
-                        1000
-                    );
-                }
-                onNodeClick(node as BandNode);
-            }}
+            onNodeClick={(node) => onNodeClick(node as BandNode)}
             
             onBackgroundClick={onBackgroundClick}
 

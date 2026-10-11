@@ -3,6 +3,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { SelectionType, ChatMessage, BandNode, TracedMarker, DnaProfile, DnaEntry } from '../types';
 import { getBandInsights, getRelationshipInsights, chatWithMusicExpert, sequenceBandDna } from '../services/geminiService';
 import { DNA_LAYERS } from '../dnaData';
+import { Story, StoryItem } from '../services/storyService';
 
 interface BandPanelProps {
   selection: SelectionType;
@@ -10,8 +11,10 @@ interface BandPanelProps {
   onUpdateNode?: (updatedNode: BandNode) => void;
   onTraceMarker: (marker: TracedMarker | null) => void;
   tracedMarker: TracedMarker | null;
-  onExploreLineage?: (nodeId: string, type: 'root' | 'branch') => Promise<void>;
+  onExploreLineage?: (nodeId: string, type: 'root' | 'branch') => Promise<{ message: string } | void>;
   lineage?: { influencedBy: string[]; influenced: string[]; onOpen: (name: string) => void };
+  story?: Story & { onOpen: (name: string) => void };
+  onShowOnMap?: () => void;
 }
 
 // Explicitly type as React.FC to allow 'key' prop if used in lists
@@ -44,6 +47,34 @@ const LineageRow: React.FC<{ title: string; names: string[]; onOpen: (name: stri
                 </button>
             ))}
         </div>
+    </div>
+);
+
+// One band in the story: name, year, why it is linked, and what it sounds like in common
+const StoryCard: React.FC<{ item: StoryItem; onOpen: (name: string) => void }> = ({ item, onOpen }) => (
+    <button
+        onClick={() => onOpen(item.name)}
+        className="w-full text-left bg-zinc-800/70 hover:bg-zinc-800 border border-zinc-700 rounded-xl p-3 transition-colors"
+    >
+        <div className="flex items-baseline justify-between gap-3">
+            <span className="text-sm font-bold text-white">{item.name}</span>
+            <span className="text-[11px] font-mono text-gray-400">{item.year ?? ''}</span>
+        </div>
+        <p className="text-xs text-gray-300 mt-1 leading-relaxed">{item.why}</p>
+        {item.shared.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 mt-2" title="Estimated from genre profiles">
+                <span className="text-[10px] uppercase tracking-wider text-gray-500">Shared sound</span>
+                {item.shared.map(trait => (
+                    <span key={trait} className="text-[10px] text-indigo-200 bg-indigo-500/15 border border-indigo-500/30 rounded px-1.5 py-0.5">{trait}</span>
+                ))}
+            </div>
+        )}
+    </button>
+);
+
+const StoryArrow: React.FC = () => (
+    <div className="flex justify-center py-1.5 text-gray-600" aria-hidden="true">
+        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M19 14l-7 7m0 0l-7-7m7 7V3" /></svg>
     </div>
 );
 
@@ -252,7 +283,7 @@ const DnaDiffViewer = ({ source, target, onDeepAnalyze }: { source: BandNode, ta
     );
 }
 
-const BandPanel: React.FC<BandPanelProps> = ({ selection, onClose, onUpdateNode, onTraceMarker, tracedMarker, onExploreLineage, lineage }) => {
+const BandPanel: React.FC<BandPanelProps> = ({ selection, onClose, onUpdateNode, onTraceMarker, tracedMarker, onExploreLineage, lineage, story, onShowOnMap }) => {
   const [activeTab, setActiveTab] = useState<'info' | 'genome' | 'chat' | 'evolution'>('info');
   const [insight, setInsight] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -263,6 +294,7 @@ const BandPanel: React.FC<BandPanelProps> = ({ selection, onClose, onUpdateNode,
   
   const [sequencingDna, setSequencingDna] = useState(false);
   
+  const [lineageMessage, setLineageMessage] = useState('');
   const [exploringRoots, setExploringRoots] = useState(false);
   const [exploringBranches, setExploringBranches] = useState(false);
 
@@ -273,6 +305,7 @@ const BandPanel: React.FC<BandPanelProps> = ({ selection, onClose, onUpdateNode,
       setInsight(null);
       setChatMessages([]);
       setActiveTab('info');
+      setLineageMessage('');
       setLoading(true);
 
       if (selection.type === 'node') {
@@ -365,8 +398,10 @@ const BandPanel: React.FC<BandPanelProps> = ({ selection, onClose, onUpdateNode,
       if (type === 'root') setExploringRoots(true);
       else setExploringBranches(true);
 
+      setLineageMessage('');
       try {
-          await onExploreLineage(selection.data.id, type);
+          const result = await onExploreLineage(selection.data.id, type);
+          setLineageMessage(result && 'message' in result ? result.message : '');
       } finally {
           if (type === 'root') setExploringRoots(false);
           else setExploringBranches(false);
@@ -390,6 +425,14 @@ const BandPanel: React.FC<BandPanelProps> = ({ selection, onClose, onUpdateNode,
             boxShadow: 'inset 0 -40px 60px -10px #1a1a1a'
         }}
       >
+        {onShowOnMap && selection.type === 'node' && (
+          <button
+            onClick={onShowOnMap}
+            className="absolute top-4 right-16 bg-black/40 hover:bg-black/60 text-white text-xs font-bold rounded-full px-4 py-3 backdrop-blur-sm z-10"
+          >
+            Show on map
+          </button>
+        )}
         <button 
           onClick={onClose}
           className="absolute top-4 right-4 bg-black/40 hover:bg-black/60 text-white rounded-full p-2 transition-colors backdrop-blur-sm z-10"
@@ -481,6 +524,39 @@ const BandPanel: React.FC<BandPanelProps> = ({ selection, onClose, onUpdateNode,
                 </div>
             )}
 
+            {/* STORY: who this band came from and who it led to, oldest at the top */}
+            {selection.type === 'node' && story && (
+                <section aria-label="Band story" className="mb-2">
+                    {story.cameFrom.length > 0 && (
+                        <>
+                            <h3 className="text-gray-400 font-bold uppercase tracking-wider text-[10px] mb-2">Came from</h3>
+                            <div className="space-y-2">
+                                {story.cameFrom.map(item => <StoryCard key={item.id} item={item} onOpen={story.onOpen} />)}
+                            </div>
+                            <StoryArrow />
+                        </>
+                    )}
+                    <div className="rounded-xl bg-indigo-500/10 border border-indigo-500/40 p-3 text-center">
+                        <div className="text-base font-black text-white">{selection.data.label}</div>
+                        <div className="text-[11px] text-gray-300 mt-0.5">
+                            {selection.data.title.split('|').slice(0, 3).map(part => part.trim()).filter(Boolean).join(' · ')}
+                        </div>
+                    </div>
+                    {story.ledTo.length > 0 && (
+                        <>
+                            <StoryArrow />
+                            <h3 className="text-gray-400 font-bold uppercase tracking-wider text-[10px] mb-2">Led to</h3>
+                            <div className="space-y-2">
+                                {story.ledTo.map(item => <StoryCard key={item.id} item={item} onOpen={story.onOpen} />)}
+                            </div>
+                        </>
+                    )}
+                    {story.cameFrom.length + story.ledTo.length === 0 && (
+                        <p className="text-sm text-gray-400 mt-3 text-center">No known links yet. Use Find ancestors or Find descendants below to discover some.</p>
+                    )}
+                </section>
+            )}
+
             {loading ? (
                 <div className="space-y-3 animate-pulse">
                     <div className="h-4 bg-zinc-800 rounded w-3/4"></div>
@@ -511,34 +587,42 @@ const BandPanel: React.FC<BandPanelProps> = ({ selection, onClose, onUpdateNode,
                     {/* Lineage: who shaped this band and who it shaped. Click any name to open it. */}
                     {selection.type === 'node' && lineage && (lineage.influencedBy.length + lineage.influenced.length > 0) && (
                         <div className="mt-8 pt-6 border-t border-zinc-800">
-                            <h3 className="text-gray-400 font-bold uppercase tracking-wider text-xs mb-4">Lineage</h3>
+                            <h3 className="text-gray-400 font-bold uppercase tracking-wider text-xs mb-4">Also linked in the catalogue</h3>
                             {lineage.influencedBy.length > 0 && <LineageRow title="Influenced by" names={lineage.influencedBy} onOpen={lineage.onOpen} />}
                             {lineage.influenced.length > 0 && <LineageRow title="Influenced" names={lineage.influenced} onOpen={lineage.onOpen} />}
                         </div>
                     )}
 
-                    {/* Lineage Discovery Section (Node Only) */}
+                    {/* Discover more: ancestors and descendants (known links first, AI adds more) */}
                     {selection.type === 'node' && onExploreLineage && (
                         <div className="mt-8 pt-6 border-t border-zinc-800">
-                             <h3 className="text-gray-400 font-bold uppercase tracking-wider text-xs mb-4">Lineage Discovery</h3>
+                             <h3 className="text-gray-400 font-bold uppercase tracking-wider text-xs mb-4">Discover more</h3>
                              <div className="grid grid-cols-2 gap-3">
-                                <button 
-                                    onClick={() => handleExplore('root')}
-                                    disabled={exploringRoots}
-                                    className="bg-zinc-800 hover:bg-zinc-700 border border-zinc-600 text-gray-200 rounded-lg p-3 text-xs font-bold flex flex-col items-center gap-2 transition-all disabled:opacity-50"
-                                >
-                                    {exploringRoots ? <div className="animate-spin w-4 h-4 border-2 border-gray-400 border-t-white rounded-full"></div> : <span className="text-lg">⬅️</span>}
-                                    Find Ancestors
-                                </button>
-                                <button 
-                                    onClick={() => handleExplore('branch')}
-                                    disabled={exploringBranches}
-                                    className="bg-zinc-800 hover:bg-zinc-700 border border-zinc-600 text-gray-200 rounded-lg p-3 text-xs font-bold flex flex-col items-center gap-2 transition-all disabled:opacity-50"
-                                >
-                                    {exploringBranches ? <div className="animate-spin w-4 h-4 border-2 border-gray-400 border-t-white rounded-full"></div> : <span className="text-lg">➡️</span>}
-                                    Find Descendants
-                                </button>
+                                {([
+                                    { type: 'root' as const, title: 'Find ancestors', hint: `Who shaped ${selection.data.label}`, busy: exploringRoots },
+                                    { type: 'branch' as const, title: 'Find descendants', hint: `Who ${selection.data.label} shaped`, busy: exploringBranches },
+                                ]).map(action => (
+                                    <button
+                                        key={action.type}
+                                        onClick={() => handleExplore(action.type)}
+                                        disabled={exploringRoots || exploringBranches}
+                                        className="text-left bg-zinc-800 hover:bg-zinc-700 disabled:opacity-60 disabled:cursor-wait border border-zinc-600 rounded-lg p-3 transition-colors"
+                                    >
+                                        <div className="flex items-center gap-2 text-sm font-bold text-white">
+                                            {action.busy ? (
+                                                <span className="animate-spin w-4 h-4 border-2 border-gray-500 border-t-white rounded-full inline-block" />
+                                            ) : (
+                                                <svg className="w-4 h-4 text-indigo-300 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                                                    <path strokeLinecap="round" strokeLinejoin="round" d={action.type === 'root' ? 'M10 19l-7-7m0 0l7-7m-7 7h18' : 'M14 5l7 7m0 0l-7 7m7-7H3'} />
+                                                </svg>
+                                            )}
+                                            {action.title}
+                                        </div>
+                                        <div className="text-[11px] text-gray-400 mt-1 truncate">{action.busy ? 'Searching...' : action.hint}</div>
+                                    </button>
+                                ))}
                              </div>
+                             {lineageMessage && <p role="status" className="mt-3 text-xs text-gray-300 leading-relaxed">{lineageMessage}</p>}
                         </div>
                     )}
 
