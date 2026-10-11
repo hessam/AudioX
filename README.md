@@ -15,6 +15,5 @@ View your app in AI Studio: https://ai.studio/apps/drive/1aNDLKEu2xn0HO6zBsp_BA4
 
 1. Install dependencies:
    `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+2. Run the app: `npm run dev`
+3. Open **More → AI settings** and paste an [OpenRouter](https://openrouter.ai) API key. It is stored only in your browser. Set a spending limit on the key.

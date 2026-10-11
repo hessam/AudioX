@@ -11,6 +11,7 @@ interface BandPanelProps {
   onTraceMarker: (marker: TracedMarker | null) => void;
   tracedMarker: TracedMarker | null;
   onExploreLineage?: (nodeId: string, type: 'root' | 'branch') => Promise<void>;
+  lineage?: { influencedBy: string[]; influenced: string[]; onOpen: (name: string) => void };
 }
 
 // Explicitly type as React.FC to allow 'key' prop if used in lists
@@ -27,6 +28,24 @@ const SimpleMarkdown: React.FC<{ content: string }> = ({ content }) => {
     </div>
   );
 };
+
+// Clickable band names in the lineage section
+const LineageRow: React.FC<{ title: string; names: string[]; onOpen: (name: string) => void }> = ({ title, names, onOpen }) => (
+    <div className="mb-4">
+        <div className="text-[10px] font-bold uppercase tracking-widest text-gray-400 mb-2">{title}</div>
+        <div className="flex flex-wrap gap-2">
+            {names.map(name => (
+                <button
+                    key={name}
+                    onClick={() => onOpen(name)}
+                    className="text-xs font-bold text-gray-200 bg-zinc-800 hover:bg-zinc-700 border border-zinc-600 rounded-full px-3 py-1.5 transition-colors"
+                >
+                    {name}
+                </button>
+            ))}
+        </div>
+    </div>
+);
 
 // Component: Signal Meter
 const SignalMeter: React.FC<{ value: number, colorClass?: string, alignRight?: boolean }> = ({ value, colorClass = "bg-emerald-500", alignRight = false }) => {
@@ -233,7 +252,7 @@ const DnaDiffViewer = ({ source, target, onDeepAnalyze }: { source: BandNode, ta
     );
 }
 
-const BandPanel: React.FC<BandPanelProps> = ({ selection, onClose, onUpdateNode, onTraceMarker, tracedMarker, onExploreLineage }) => {
+const BandPanel: React.FC<BandPanelProps> = ({ selection, onClose, onUpdateNode, onTraceMarker, tracedMarker, onExploreLineage, lineage }) => {
   const [activeTab, setActiveTab] = useState<'info' | 'genome' | 'chat' | 'evolution'>('info');
   const [insight, setInsight] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -488,6 +507,15 @@ const BandPanel: React.FC<BandPanelProps> = ({ selection, onClose, onUpdateNode,
                         {selection.type === 'node' ? 'AI Analysis' : 'Relationship Deep Dive'}
                     </h3>
                     {insight && <SimpleMarkdown content={insight} />}
+
+                    {/* Lineage: who shaped this band and who it shaped. Click any name to open it. */}
+                    {selection.type === 'node' && lineage && (lineage.influencedBy.length + lineage.influenced.length > 0) && (
+                        <div className="mt-8 pt-6 border-t border-zinc-800">
+                            <h3 className="text-gray-400 font-bold uppercase tracking-wider text-xs mb-4">Lineage</h3>
+                            {lineage.influencedBy.length > 0 && <LineageRow title="Influenced by" names={lineage.influencedBy} onOpen={lineage.onOpen} />}
+                            {lineage.influenced.length > 0 && <LineageRow title="Influenced" names={lineage.influenced} onOpen={lineage.onOpen} />}
+                        </div>
+                    )}
 
                     {/* Lineage Discovery Section (Node Only) */}
                     {selection.type === 'node' && onExploreLineage && (

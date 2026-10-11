@@ -37,7 +37,15 @@ const depthFor = (id: string) => {
 
 // --- LABELS: textures are created once per style and reused ---
 interface LabelTexture { tex: THREE.CanvasTexture; width: number; height: number }
-interface LabelEntry { sprite: THREE.Sprite; variants: Map<string, LabelTexture> }
+interface LabelEntry {
+  sprite: THREE.Sprite;
+  variants: Map<string, LabelTexture>;
+  wantVisible: boolean; // Wanted by the current state; screen-space collisions can still hide it
+  active: boolean;      // Selected, hovered, discovered or on a route: never hidden by collisions
+}
+
+interface ScreenBox { x0: number; x1: number; y0: number; y1: number }
+const boxesOverlap = (a: ScreenBox, b: ScreenBox) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
 
 function makeLabelTexture(text: string, fontSize: number, color: string, glow?: string): LabelTexture {
   const canvas = document.createElement('canvas');
@@ -353,7 +361,8 @@ const ForceGraph = forwardRef<any, ForceGraph3DProps>(({
     }
 
     const sprite = entry.sprite;
-    sprite.visible = visible;
+    entry.wantVisible = visible;
+    entry.active = active;
     if (sprite.material.map !== variant.tex) {
       sprite.material.map = variant.tex;
       sprite.material.needsUpdate = true;
@@ -371,12 +380,66 @@ const ForceGraph = forwardRef<any, ForceGraph3DProps>(({
     if (!entry) {
       const base = makeLabelTexture(node.label, 24, 'rgba(255, 255, 255, 0.9)');
       const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: base.tex, transparent: true, depthWrite: false }));
-      entry = { sprite, variants: new Map([['24|rgba(255, 255, 255, 0.9)|', base]]) };
+      entry = { sprite, variants: new Map([['24|rgba(255, 255, 255, 0.9)|', base]]), wantVisible: true, active: false };
       labelCache.current.set(node.id, entry);
     }
     styleLabel(node, entry);
     return entry.sprite;
   };
+
+  // Runs every frame: projects labels to the screen and hides the lower-priority
+  // ones that would overlap. Active labels always stay visible.
+  const resolveLabels = useCallback(() => {
+    const fg = fgRef.current;
+    if (!fg) return;
+    const camera = fg.camera();
+    const renderer = fg.renderer();
+    if (!camera || !renderer) return;
+    const w = renderer.domElement.clientWidth;
+    const h = renderer.domElement.clientHeight;
+    const pos = new THREE.Vector3();
+
+    const candidates: { entry: LabelEntry; box: ScreenBox }[] = [];
+    labelCache.current.forEach(entry => {
+      entry.sprite.visible = false;
+      if (!entry.wantVisible) return;
+      entry.sprite.getWorldPosition(pos);
+      const dist = pos.distanceTo(camera.position);
+      pos.project(camera);
+      if (pos.z > 1 || pos.z < -1) return; // behind the camera
+      // Pixels per scene unit at this distance, from the camera's vertical field of view
+      const pxPerUnit = h / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * dist);
+      const cx = (pos.x + 1) / 2 * w;
+      const cy = (1 - pos.y) / 2 * h;
+      const bw = entry.sprite.scale.x * pxPerUnit;
+      const bh = entry.sprite.scale.y * pxPerUnit * 0.6; // Canvas has padding; the text is shorter than its box
+      candidates.push({ entry, box: { x0: cx - bw / 2, x1: cx + bw / 2, y0: cy - bh / 2, y1: cy + bh / 2 } });
+    });
+
+    candidates.sort((a, b) => Number(b.entry.active) - Number(a.entry.active));
+    const placed: ScreenBox[] = [];
+    candidates.forEach(({ entry, box }) => {
+      if (entry.active) {
+        entry.sprite.visible = true;
+        placed.push(box);
+        return;
+      }
+      if (placed.some(o => boxesOverlap(o, box))) return;
+      entry.sprite.visible = true;
+      placed.push(box);
+    });
+  }, []);
+
+  // The graph library does not call onRenderFramePre, so run the label pass on our own frame loop
+  useEffect(() => {
+    let frame = 0;
+    const loop = () => {
+      resolveLabels();
+      frame = requestAnimationFrame(loop);
+    };
+    loop();
+    return () => cancelAnimationFrame(frame);
+  }, [resolveLabels]);
 
   // Stable identity: react-force-graph keeps the same sprite across renders
   const nodeThreeObject = useCallback((node: any) => getLabel(node as BandNode), []);

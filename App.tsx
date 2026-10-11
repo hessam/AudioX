@@ -6,9 +6,12 @@ import SynthPanel from './components/SynthPanel';
 import TourOverlay from './components/TourOverlay';
 import { NODES as INITIAL_NODES, LINKS as INITIAL_LINKS, TOURS } from './constants';
 import { BandNode, BandLink, SelectionType, TracedMarker, Tour } from './types';
-import { analyzeBandForGraph, exploreLineage, findFusionBand, analyzeAudioContent } from './services/geminiService';
+import { analyzeBandForGraph, exploreLineage, findFusionBand, analyzeAudioContent, hasAiKey } from './services/geminiService';
 import { SynthParams, DEFAULT_SYNTH_PARAMS, calculateSynthScore } from './services/synthService';
 import { findInfluencePath } from './services/pathService';
+import AiSettingsModal from './components/AiSettingsModal';
+import TasteOverlay from './components/TasteOverlay';
+import { RosterBand, RosterIndex, getRosterIndex, searchRoster, laneForGenres, rosterBandToNode, lineageNames, influencePairs, normalizeName } from './services/rosterService';
 
 const App: React.FC = () => {
   const graphRef = useRef<any>(null); // Ref to access ForceGraph3D methods
@@ -44,6 +47,10 @@ const App: React.FC = () => {
   // --- NEW: SPLICER STATE ---
   const [isSplicerActive, setIsSplicerActive] = useState(false);
   const [isMoreOpen, setIsMoreOpen] = useState(false);
+  const [isAiSettingsOpen, setIsAiSettingsOpen] = useState(false);
+  const [isTasteOpen, setIsTasteOpen] = useState(false);
+  const [roster, setRoster] = useState<RosterIndex | null>(null);
+  const [rosterHits, setRosterHits] = useState<RosterBand[]>([]);
   const [timelineYear, setTimelineYear] = useState<number | null>(null);
   const [isDirectionsActive, setIsDirectionsActive] = useState(false);
   const [routeFrom, setRouteFrom] = useState<BandNode | null>(null);
@@ -321,6 +328,61 @@ const App: React.FC = () => {
   };
 
   // Filter nodes for search autocomplete
+  useEffect(() => {
+    if (!roster && (searchTerm || selection?.type === 'node' || isTasteOpen)) {
+      getRosterIndex().then(setRoster).catch(err => console.error('Catalogue failed to load', err));
+    }
+  }, [roster, searchTerm, selection, isTasteOpen]);
+
+  // Catalogue matches that are not on the map yet (picked from the search list)
+  useEffect(() => {
+    if (!roster || searchTerm.trim().length < 2) {
+      setRosterHits([]);
+      return;
+    }
+    const onMap = new Set(nodes.map(n => normalizeName(n.label)));
+    setRosterHits(searchRoster(roster.bands, searchTerm, 8).filter(b => !onMap.has(normalizeName(b.name))).slice(0, 6));
+  }, [roster, searchTerm, nodes]);
+
+  // Adds a catalogue band to the map with its influence links to bands already there
+  const addRosterBand = (band: RosterBand) => {
+    const node = rosterBandToNode(band, laneForGenres(band.genres));
+    const newLinks: BandLink[] = [];
+    roster?.influences.forEach(e => {
+      if (e.from !== band.id && e.to !== band.id) return;
+      const otherName = roster.idToName.get(e.from === band.id ? e.to : e.from);
+      const other = nodes.find(n => normalizeName(n.label) === normalizeName(otherName ?? ''));
+      if (!other) return;
+      const context = { width: 2, influenceType: 'stylistic' as const, influenceContext: 'Listed as an influence on Wikidata' };
+      newLinks.push(e.from === band.id
+        ? { source: node.id, target: other.id, ...context }
+        : { source: other.id, target: node.id, ...context });
+    });
+    setNodes(prev => [...prev, node]);
+    if (newLinks.length) setLinks(prev => [...prev, ...newLinks]);
+    setSearchTargetId(node.id);
+  };
+
+  // Open a band by name: select it if it is on the map, otherwise add it from the catalogue
+  const openBandByName = (name: string) => {
+    const key = normalizeName(name);
+    const onMap = nodes.find(n => normalizeName(n.label) === key);
+    if (onMap) {
+      setSearchTargetId(onMap.id);
+      return;
+    }
+    const band = roster?.byKey.get(key);
+    if (band) addRosterBand(band);
+  };
+
+  const lineage = useMemo(() => {
+    if (selection?.type !== 'node') return undefined;
+    const names = lineageNames(selection.data.label, influencePairs(nodes, links, roster));
+    return { ...names, onOpen: openBandByName };
+    // openBandByName reads the latest map and catalogue, which the deps below cover
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selection, links, nodes, roster]);
+
   const filteredNodes = searchTerm 
     ? nodes.filter(n => n.label.toLowerCase().includes(searchTerm.toLowerCase()))
     : [];
@@ -662,6 +724,20 @@ const App: React.FC = () => {
                 {isMoreOpen && (
                     <div className="absolute right-0 top-full mt-2 w-64 z-40 bg-zinc-900/95 backdrop-blur-xl border border-zinc-700 rounded-xl shadow-2xl p-1.5">
                         <button
+                            onClick={() => { setIsTasteOpen(true); setIsMoreOpen(false); }}
+                            className="w-full text-left p-3 rounded-lg hover:bg-zinc-800 transition-colors"
+                        >
+                            <div className="text-sm font-bold text-white">My taste</div>
+                            <div className="text-[11px] text-gray-400">Bands you love, and what they share with others</div>
+                        </button>
+                        <button
+                            onClick={() => { setIsAiSettingsOpen(true); setIsMoreOpen(false); }}
+                            className="w-full text-left p-3 rounded-lg hover:bg-zinc-800 transition-colors"
+                        >
+                            <div className="text-sm font-bold text-white">AI settings</div>
+                            <div className="text-[11px] text-gray-400">{hasAiKey() ? 'OpenRouter key set' : 'Add an OpenRouter key to turn on AI'}</div>
+                        </button>
+                        <button
                             onClick={() => { setIsSplicerActive(false); setIsDirectionsActive(true); setIsMoreOpen(false); }}
                             className="w-full text-left p-3 rounded-lg hover:bg-zinc-800 transition-colors"
                         >
@@ -704,7 +780,7 @@ const App: React.FC = () => {
                     onChange={(e) => setSearchTerm(e.target.value)}
                     disabled={!!activeTour}
                 />
-                {searchTerm && filteredNodes.length > 0 && (
+                {searchTerm && (filteredNodes.length > 0 || rosterHits.length > 0) && (
                     <ul className="absolute mt-1 w-full bg-zinc-800 border border-zinc-700 rounded-md shadow-2xl max-h-60 overflow-auto py-1 text-base ring-1 ring-black ring-opacity-5 focus:outline-none sm:text-sm z-50">
                         {filteredNodes.map(node => (
                             <li 
@@ -714,6 +790,17 @@ const App: React.FC = () => {
                             >
                                 <span className="block truncate font-medium">{node.label}</span>
                                 <span className="block text-xs text-gray-400">{node.title.split('|')[1]}</span>
+                            </li>
+                        ))}
+                        {rosterHits.length > 0 && <li className="px-3 pt-2 pb-1 text-[10px] font-bold uppercase tracking-widest text-gray-500 border-t border-zinc-700 mt-1">Add from catalogue</li>}
+                        {rosterHits.map(band => (
+                            <li
+                                key={band.id}
+                                className="cursor-pointer select-none relative py-2 pl-3 pr-9 hover:bg-zinc-700 text-white group"
+                                onClick={() => { addRosterBand(band); setSearchTerm(''); }}
+                            >
+                                <span className="block truncate font-medium">{band.name}</span>
+                                <span className="block text-xs text-gray-400">{band.year || ''} {band.genres[0] ?? ''} · add to map</span>
                             </li>
                         ))}
                     </ul>
@@ -745,6 +832,17 @@ const App: React.FC = () => {
             </button>
         </div>
       </div>
+
+      {isAiSettingsOpen && <AiSettingsModal onClose={() => setIsAiSettingsOpen(false)} />}
+      {isTasteOpen && (
+          <TasteOverlay
+              nodes={nodes}
+              links={links}
+              roster={roster}
+              onOpenBand={(name) => { setIsTasteOpen(false); openBandByName(name); }}
+              onClose={() => setIsTasteOpen(false)}
+          />
+      )}
 
       {/* DIRECTIONS OVERLAY: click two bands to see the influence route between them */}
       {isDirectionsActive && (
@@ -883,6 +981,7 @@ const App: React.FC = () => {
           onTraceMarker={handleTraceMarker}
           tracedMarker={tracedMarker}
           onExploreLineage={handleExploreLineage}
+          lineage={lineage}
       />
 
       {/* Add Band Modal */}
