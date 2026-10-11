@@ -17,7 +17,7 @@ const getGenAI = () => {
 
 export const getBandInsights = async (bandName: string): Promise<string> => {
   const ai = getGenAI();
-  if (!ai) return "AI service is unavailable. Please check your API key.";
+  if (!ai) return "AI insights aren't available right now. Lineage, genome and the graph still work.";
 
   try {
     const prompt = `
@@ -44,7 +44,7 @@ export const getBandInsights = async (bandName: string): Promise<string> => {
 
 export const getRelationshipInsights = async (sourceBand: string, targetBand: string): Promise<string> => {
   const ai = getGenAI();
-  if (!ai) return "AI service is unavailable.";
+  if (!ai) return "AI insights aren't available right now.";
 
   try {
     const prompt = `
@@ -71,7 +71,7 @@ export const getRelationshipInsights = async (sourceBand: string, targetBand: st
 
 export const chatWithMusicExpert = async (message: string, context?: string): Promise<string> => {
   const ai = getGenAI();
-  if (!ai) return "AI service is unavailable.";
+  if (!ai) return "AI insights aren't available right now.";
 
   try {
     let systemInstruction = "You are a world-class music historian and rock/metal expert. You are witty, knowledgeable, and passionate about music history.";

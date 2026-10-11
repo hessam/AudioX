@@ -12,7 +12,7 @@ export const LINKS: BandLink[] = [
     
     // Hendrix Influence
     { source: "Jimi Hendrix", target: "Cream", width: 5, influenceType: 'stylistic', influenceContext: "Mutual admiration; Clapton was famously intimidated by Hendrix's technique." }, 
-    { source: "Jimi Hendrix", target: "Black Sabbath", width: 3, influenceType: 'stylistic', influenceContext: "The heavy, down-tuned tritone sound influenced Iommi." },
+    { source: "Jimi Hendrix", target: "Black Sabbath", width: 3, influenceType: 'stylistic', influenceContext: "Hendrix's heavy, distorted blues sound pointed toward Sabbath's riff-based heaviness; Iommi's down-tuning came after a factory accident." },
     { source: "Jimi Hendrix", target: "Deep Purple", width: 3, influenceType: 'stylistic', influenceContext: "Ritchie Blackmore adopted the heavy feedback and Stratocaster abuse." },
     { source: "Jimi Hendrix", target: "Stevie Ray Vaughan", width: 5, influenceType: 'stylistic', influenceContext: "SRV built his entire style on Hendrix's vocabulary, notably covering 'Voodoo Child'." },
 

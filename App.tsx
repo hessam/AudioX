@@ -525,7 +525,7 @@ const App: React.FC = () => {
     <div className="flex h-screen w-screen overflow-hidden bg-[#050505] font-sans selection:bg-indigo-500 selection:text-white">
       
       {/* Responsive Controls Area */}
-      <div className="absolute top-4 right-4 left-4 sm:left-auto z-20 flex flex-col sm:flex-row sm:items-start gap-3 pointer-events-none">
+      <div className="absolute top-32 sm:top-4 right-4 left-4 sm:left-auto z-20 flex flex-col sm:flex-row sm:items-start gap-3 pointer-events-none">
         
         {/* Row 1: Reset, Status & Tours */}
         <div className="flex flex-wrap gap-2 justify-end w-full sm:w-auto pointer-events-auto order-2 sm:order-1">
@@ -537,7 +537,7 @@ const App: React.FC = () => {
                 title="Reset View"
             >
                 <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>
-                <span className="hidden md:inline text-xs font-bold uppercase">Reset</span>
+                <span className="text-[10px] md:text-xs font-bold uppercase">Reset</span>
             </button>
             
             {/* COSMIC SPLICER BUTTON */}
@@ -547,14 +547,14 @@ const App: React.FC = () => {
                 title="Cosmic Splicer (Fusion)"
             >
                  <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" /></svg>
-                <span className="hidden md:inline text-xs font-bold uppercase">{isSplicerActive ? 'Splicer Active' : 'Splicer'}</span>
+                <span className="text-[10px] md:text-xs font-bold uppercase">{isSplicerActive ? 'Splicer Active' : 'Splicer'}</span>
             </button>
 
             {/* SONIC POSITIONING SYSTEM BUTTON */}
             <button 
                 onClick={toggleRecording}
                 disabled={isAnalyzingAudio}
-                className={`p-2 rounded-lg shadow-lg transition-all flex items-center gap-2 border ${isRecording ? 'bg-red-600 text-white border-red-500 animate-pulse' : (isAnalyzingAudio ? 'bg-zinc-800 text-gray-500' : 'bg-zinc-800/80 text-emerald-400 border-emerald-900/50 hover:bg-zinc-700')}`}
+                className={`p-2 rounded-lg shadow-lg transition-all flex items-center gap-2 border ${isRecording ? 'bg-red-600 text-white border-red-500 animate-pulse' : (isAnalyzingAudio ? 'bg-zinc-800 text-gray-400' : 'bg-zinc-800/80 text-emerald-400 border-emerald-900/50 hover:bg-zinc-700')}`}
                 title="Sonic Positioning System (Mic)"
             >
                  {isAnalyzingAudio ? (
@@ -562,7 +562,7 @@ const App: React.FC = () => {
                  ) : (
                      <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" /></svg>
                  )}
-                <span className="hidden md:inline text-xs font-bold uppercase">
+                <span className="text-[10px] md:text-xs font-bold uppercase">
                     {isRecording 
                         ? `Recording... ${recordingTimeLeft}s` 
                         : (isAnalyzingAudio ? 'Analyzing...' : 'Listen')
@@ -574,7 +574,7 @@ const App: React.FC = () => {
                 <div className="bg-zinc-900/90 border border-emerald-500/50 rounded-lg p-2 shadow-lg flex items-center gap-2 animate-fadeIn flex-shrink-0">
                     <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
                     <span className="text-white font-bold text-xs">{tracedMarker.name}</span>
-                    <button onClick={() => setTracedMarker(null)} className="ml-1 text-gray-500 hover:text-white px-1">✕</button>
+                    <button onClick={() => setTracedMarker(null)} className="ml-1 text-gray-400 hover:text-white px-1">✕</button>
                 </div>
             )}
             
@@ -593,11 +593,11 @@ const App: React.FC = () => {
                     title="Guided Tours"
                 >
                     <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
-                    <span className="hidden md:inline text-sm font-bold">Time Travel</span>
+                    <span className="text-[10px] md:text-sm font-bold uppercase">Time Travel</span>
                 </button>
                 {showToursMenu && (
                      <div className="absolute right-0 mt-2 w-64 bg-zinc-900 border border-zinc-700 rounded-xl shadow-2xl p-2 z-50">
-                        <h3 className="text-xs font-black text-gray-500 uppercase tracking-widest px-2 py-2 mb-2 border-b border-zinc-800">Select an Era</h3>
+                        <h3 className="text-xs font-black text-gray-400 uppercase tracking-widest px-2 py-2 mb-2 border-b border-zinc-800">Select an Era</h3>
                         {TOURS.map(tour => (
                             <button 
                                 key={tour.id}
@@ -605,7 +605,7 @@ const App: React.FC = () => {
                                 className="w-full text-left px-3 py-3 rounded-lg hover:bg-indigo-900/30 hover:border-indigo-500/30 border border-transparent transition-all group"
                             >
                                 <div className="font-bold text-white group-hover:text-indigo-400">{tour.title}</div>
-                                <div className="text-xs text-gray-500 mt-1 line-clamp-2">{tour.description}</div>
+                                <div className="text-xs text-gray-400 mt-1 line-clamp-2">{tour.description}</div>
                             </button>
                         ))}
                      </div>
@@ -639,7 +639,7 @@ const App: React.FC = () => {
                                 onClick={() => executeSearch(node.id)}
                             >
                                 <span className="block truncate font-medium">{node.label}</span>
-                                <span className="block text-xs text-gray-500">{node.title.split('|')[1]}</span>
+                                <span className="block text-xs text-gray-400">{node.title.split('|')[1]}</span>
                             </li>
                         ))}
                     </ul>
@@ -674,7 +674,7 @@ const App: React.FC = () => {
 
       {/* SPLICER OVERLAY INSTRUCTION */}
       {isSplicerActive && (
-          <div className="absolute top-20 left-1/2 -translate-x-1/2 z-30 bg-indigo-900/90 border border-indigo-500/50 px-6 py-3 rounded-full shadow-2xl backdrop-blur-md animate-fadeIn">
+          <div className="absolute top-20 left-1/2 -translate-x-1/2 z-30 bg-indigo-900/90 border border-indigo-500/50 px-6 py-3 rounded-2xl shadow-2xl backdrop-blur-md animate-fadeIn text-center">
               <div className="flex items-center gap-3">
                   <div className={`w-3 h-3 rounded-full ${spliceSource ? 'bg-emerald-400' : 'bg-gray-500 animate-pulse'}`}></div>
                   <span className="text-white text-sm font-bold">
@@ -686,7 +686,8 @@ const App: React.FC = () => {
                       {spliceTarget ? spliceTarget.label : 'Select Band B'}
                   </span>
               </div>
-              {isSplicing && <div className="text-[10px] text-center text-indigo-300 mt-1 uppercase tracking-widest">Generating Fusion Node...</div>}
+              {isSplicing ? <div className="text-[10px] text-center text-indigo-300 mt-1 uppercase tracking-widest">Generating Fusion Node...</div>
+                  : <div className="text-[11px] text-indigo-300/80 mt-1">{spliceSource ? 'Now pick Band B: click a node or search' : 'Click a band in the graph or search to pick Band A'}</div>}
           </div>
       )}
 
@@ -721,12 +722,12 @@ const App: React.FC = () => {
         )}
         
         {/* Legend Overlay */}
-        {!activeTour && (
+        {!activeTour && !isSynthOpen && (
             <div className="absolute bottom-6 left-6 bg-zinc-900/80 backdrop-blur-md p-4 rounded-xl border border-zinc-700/50 shadow-2xl pointer-events-none sm:pointer-events-auto hidden sm:block z-10">
                 <h3 className="text-gray-400 text-[10px] font-bold uppercase tracking-widest mb-3 border-b border-zinc-700 pb-2">Eras & Genres</h3>
                 <div className="grid grid-cols-2 gap-x-6 gap-y-2 text-xs">
-                    <div className="flex items-center gap-2"><span className="w-2 h-2 rounded-full bg-[#ff4444] shadow-[0_0_8px_#ff4444]"></span><span className="text-gray-300">Roots / UK 60s</span></div>
-                    <div className="flex items-center gap-2"><span className="w-2 h-2 rounded-full bg-[#4444ff] shadow-[0_0_8px_#4444ff]"></span><span className="text-gray-300">USA / Thrash</span></div>
+                    <div className="flex items-center gap-2"><span className="w-2 h-2 rounded-full bg-[#ff4444] shadow-[0_0_8px_#ff4444]"></span><span className="text-gray-300">UK Classic Rock</span></div>
+                    <div className="flex items-center gap-2"><span className="w-2 h-2 rounded-full bg-[#4444ff] shadow-[0_0_8px_#4444ff]"></span><span className="text-gray-300">USA</span></div>
                     <div className="flex items-center gap-2"><span className="w-2 h-2 rounded-full bg-[#ffaa00] shadow-[0_0_8px_#ffaa00]"></span><span className="text-gray-300">Southern Rock</span></div>
                     <div className="flex items-center gap-2"><span className="w-2 h-2 rounded-full bg-[#aa00aa] shadow-[0_0_8px_#aa00aa]"></span><span className="text-gray-300">Prog / Theatrical</span></div>
                     <div className="flex items-center gap-2"><span className="w-2 h-2 rounded-full bg-[#666666] shadow-[0_0_8px_#666666]"></span><span className="text-gray-300">Heavy Metal</span></div>

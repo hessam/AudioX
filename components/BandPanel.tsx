@@ -63,16 +63,16 @@ const DnaDiffRow: React.FC<{ label: string, sourceVal: number, targetVal: number
         <div className="grid grid-cols-[1fr_auto_1fr] gap-2 items-center py-2 border-b border-zinc-800/50 hover:bg-zinc-800/30 transition-colors px-2 rounded">
             {/* Source Side */}
             <div className={`flex items-center justify-end gap-2 ${isNew ? 'opacity-20' : 'opacity-100'}`}>
-                {sourceVal > 0 && <span className="text-[10px] text-gray-500 font-mono hidden sm:inline">{sourceVal}</span>}
+                {sourceVal > 0 && <span className="text-[10px] text-gray-400 font-mono hidden sm:inline">{sourceVal}</span>}
                 <SignalMeter value={sourceVal} colorClass="bg-cyan-500" alignRight />
             </div>
 
             {/* Center Label */}
             <div className="flex flex-col items-center w-28 md:w-40 text-center relative group">
-                <span className={`text-xs font-bold truncate w-full ${isNew ? 'text-emerald-300' : (isLost ? 'text-gray-600' : 'text-gray-200')}`}>
+                <span className={`text-xs font-bold truncate w-full ${isNew ? 'text-emerald-300' : (isLost ? 'text-gray-500' : 'text-gray-200')}`}>
                     {label}
                 </span>
-                <span className="text-[9px] text-gray-600 uppercase tracking-tighter">{layerName}</span>
+                <span className="text-[9px] text-gray-500 uppercase tracking-tighter">{layerName}</span>
                 
                 {/* Evolution Indicator */}
                 {isBoosted && <div className="absolute -right-3 top-1 text-yellow-500 text-[10px] font-black">↑</div>}
@@ -82,7 +82,7 @@ const DnaDiffRow: React.FC<{ label: string, sourceVal: number, targetVal: number
             {/* Target Side */}
             <div className={`flex items-center justify-start gap-2 ${isLost ? 'opacity-20' : 'opacity-100'}`}>
                 <SignalMeter value={targetVal} colorClass={isBoosted ? "bg-yellow-500" : "bg-emerald-500"} />
-                {targetVal > 0 && <span className="text-[10px] text-gray-500 font-mono hidden sm:inline">{targetVal}</span>}
+                {targetVal > 0 && <span className="text-[10px] text-gray-400 font-mono hidden sm:inline">{targetVal}</span>}
             </div>
         </div>
     )
@@ -97,7 +97,7 @@ const DnaDiffViewer = ({ source, target, onDeepAnalyze }: { source: BandNode, ta
 
     if (!source.dnaProfile || !target.dnaProfile) {
         return (
-            <div className="p-8 text-center text-gray-500">
+            <div className="p-8 text-center text-gray-400">
                 <p>DNA data missing for one or both bands.</p>
                 <p className="text-xs mt-2">Sequence them individually first to compare.</p>
             </div>
@@ -153,7 +153,7 @@ const DnaDiffViewer = ({ source, target, onDeepAnalyze }: { source: BandNode, ta
         <div className="animate-fadeIn space-y-6 pb-10">
             {/* Header / Status */}
             <div className="flex flex-col gap-2 mb-4">
-                 <div className="flex justify-between px-4 text-[10px] uppercase font-bold text-gray-500 tracking-widest border-b border-zinc-800 pb-2">
+                 <div className="flex justify-between px-4 text-[10px] uppercase font-bold text-gray-400 tracking-widest border-b border-zinc-800 pb-2">
                     <span className="truncate max-w-[100px]">{source.label}</span>
                     <span>Comparison</span>
                     <span className="truncate max-w-[100px] text-right">{target.label}</span>
@@ -197,7 +197,7 @@ const DnaDiffViewer = ({ source, target, onDeepAnalyze }: { source: BandNode, ta
                         {shared.slice(0, 8).map(c => (
                             <DnaDiffRow key={c.id} label={c.name} sourceVal={c.sVal} targetVal={c.tVal} layerName={c.layerName} />
                         ))}
-                         {shared.length > 8 && <div className="text-[10px] text-center text-gray-600 pt-2 italic">+{shared.length - 8} more shared traits</div>}
+                         {shared.length > 8 && <div className="text-[10px] text-center text-gray-500 pt-2 italic">+{shared.length - 8} more shared traits</div>}
                     </div>
                 </div>
             )}
@@ -404,7 +404,7 @@ const BandPanel: React.FC<BandPanelProps> = ({ selection, onClose, onUpdateNode,
       <div className="flex border-b border-zinc-800 bg-[#1a1a1a]">
         <button 
           onClick={() => setActiveTab('info')}
-          className={`flex-1 py-3 text-[10px] sm:text-xs font-bold uppercase tracking-widest transition-colors ${activeTab === 'info' ? 'text-indigo-400 border-b-2 border-indigo-500' : 'text-gray-500 hover:text-gray-300'}`}
+          className={`flex-1 py-3 text-[10px] sm:text-xs font-bold uppercase tracking-widest transition-colors ${activeTab === 'info' ? 'text-indigo-400 border-b-2 border-indigo-500' : 'text-gray-400 hover:text-gray-300'}`}
         >
           {selection.type === 'link' ? 'Analysis' : 'Bio'}
         </button>
@@ -412,14 +412,14 @@ const BandPanel: React.FC<BandPanelProps> = ({ selection, onClose, onUpdateNode,
         {selection.type === 'node' ? (
              <button 
                 onClick={() => setActiveTab('genome')}
-                className={`flex-1 py-3 text-[10px] sm:text-xs font-bold uppercase tracking-widest transition-colors ${activeTab === 'genome' ? 'text-emerald-400 border-b-2 border-emerald-500' : 'text-gray-500 hover:text-gray-300'}`}
+                className={`flex-1 py-3 text-[10px] sm:text-xs font-bold uppercase tracking-widest transition-colors ${activeTab === 'genome' ? 'text-emerald-400 border-b-2 border-emerald-500' : 'text-gray-400 hover:text-gray-300'}`}
             >
                 Genome
             </button>
         ) : (
              <button 
                 onClick={() => setActiveTab('evolution')}
-                className={`flex-1 py-3 text-[10px] sm:text-xs font-bold uppercase tracking-widest transition-colors ${activeTab === 'evolution' ? 'text-emerald-400 border-b-2 border-emerald-500' : 'text-gray-500 hover:text-gray-300'}`}
+                className={`flex-1 py-3 text-[10px] sm:text-xs font-bold uppercase tracking-widest transition-colors ${activeTab === 'evolution' ? 'text-emerald-400 border-b-2 border-emerald-500' : 'text-gray-400 hover:text-gray-300'}`}
             >
                 Evolution
             </button>
@@ -427,7 +427,7 @@ const BandPanel: React.FC<BandPanelProps> = ({ selection, onClose, onUpdateNode,
        
         <button 
           onClick={() => setActiveTab('chat')}
-          className={`flex-1 py-3 text-[10px] sm:text-xs font-bold uppercase tracking-widest transition-colors ${activeTab === 'chat' ? 'text-pink-400 border-b-2 border-pink-500' : 'text-gray-500 hover:text-gray-300'}`}
+          className={`flex-1 py-3 text-[10px] sm:text-xs font-bold uppercase tracking-widest transition-colors ${activeTab === 'chat' ? 'text-pink-400 border-b-2 border-pink-500' : 'text-gray-400 hover:text-gray-300'}`}
         >
           AI Chat
         </button>
@@ -447,11 +447,11 @@ const BandPanel: React.FC<BandPanelProps> = ({ selection, onClose, onUpdateNode,
                     </h3>
                     <div className="space-y-3">
                          <div>
-                            <span className="text-gray-500 text-[10px] uppercase font-bold">Detected Genre</span>
+                            <span className="text-gray-400 text-[10px] uppercase font-bold">Detected Genre</span>
                             <div className="text-white font-bold">{selection.data.audioAnalysis.genre}</div>
                          </div>
                          <div>
-                            <span className="text-gray-500 text-[10px] uppercase font-bold">Atmosphere / Mood</span>
+                            <span className="text-gray-400 text-[10px] uppercase font-bold">Atmosphere / Mood</span>
                             <div className="text-white text-sm">{selection.data.audioAnalysis.mood}</div>
                          </div>
                          <div className="bg-emerald-900/10 p-2 rounded border border-emerald-900/20">
@@ -470,77 +470,16 @@ const BandPanel: React.FC<BandPanelProps> = ({ selection, onClose, onUpdateNode,
                 </div>
             ) : (
                 <div className="animate-fadeIn">
-                     {/* MONETIZATION MODULE (Skimlinks/Sovrn Optimized) */}
-                     {selection.type === 'node' && (
-                         <div className="mb-8 p-4 bg-zinc-900/50 border border-zinc-800 rounded-xl relative overflow-hidden group">
-                             <div className="absolute top-0 right-0 p-2 opacity-50">
-                                <svg className="w-12 h-12 text-zinc-800" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 17h-2v-2h2v2zm2.07-7.75l-.9.92C13.45 12.9 13 13.5 13 15h-2v-.5c0-1.1.45-2.1 1.17-2.83l1.24-1.26c.37-.36.59-.86.59-1.41 0-1.1-.9-2-2-2s-2 .9-2 2H8c0-2.21 1.79-4 4-4s4 1.79 4 4c0 .88-.36 1.68-.93 2.25z"/></svg>
-                             </div>
-                             
-                             <h3 className="text-gray-400 font-bold uppercase tracking-widest text-[10px] mb-4 flex items-center gap-2">
-                                 <span>Official Commerce Channels</span>
-                                 <span className="w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse"></span>
-                             </h3>
-                             
-                             <div className="grid grid-cols-1 gap-2 relative z-10">
-                                 
-                                 {/* 1. Vintage Vinyl (eBay) */}
-                                 <button
-                                     onClick={() => openMarketplace(`https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent(selection.data.label + ' vinyl record')}&_sacat=176985`)}
-                                     className="flex items-center justify-between bg-zinc-800 hover:bg-zinc-700 hover:border-amber-700/50 text-white p-3 rounded-lg border border-zinc-700 transition-all group"
-                                 >
-                                     <div className="flex items-center gap-3">
-                                         <div className="w-8 h-8 rounded-full bg-amber-900/40 flex items-center justify-center text-amber-500">
-                                             <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 14.5c-2.49 0-4.5-2.01-4.5-4.5S9.51 7.5 12 7.5s4.5 2.01 4.5 4.5-2.01 4.5-4.5 4.5zm0-5.5c-.55 0-1 .45-1 1s.45 1 1 1 1-.45 1-1-.45-1-1-1z"/></svg>
-                                         </div>
-                                         <div className="flex flex-col items-start">
-                                             <span className="text-sm font-bold text-gray-200 group-hover:text-amber-400 transition-colors">Vintage Vinyl</span>
-                                             <span className="text-[9px] text-gray-500 uppercase tracking-wide">Acquire from eBay</span>
-                                         </div>
-                                     </div>
-                                     <svg className="w-4 h-4 text-gray-600 group-hover:translate-x-1 transition-transform" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" /></svg>
-                                 </button>
-
-                                 {/* 2. Tickets (Ticketmaster/SeatGeek) */}
-                                 <button
-                                      onClick={() => openMarketplace(`https://www.ticketmaster.com/search?q=${encodeURIComponent(selection.data.label)}`)}
-                                      className="flex items-center justify-between bg-zinc-800 hover:bg-zinc-700 hover:border-indigo-600/50 text-white p-3 rounded-lg border border-zinc-700 transition-all group"
-                                 >
-                                      <div className="flex items-center gap-3">
-                                          <div className="w-8 h-8 rounded-full bg-indigo-900/40 flex items-center justify-center text-indigo-400">
-                                              <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M22 10V6a2 2 0 00-2-2H4a2 2 0 00-2 2v4c1.1 0 2 .9 2 2s-.9 2-2 2v4a2 2 0 002 2h16a2 2 0 002-2v-4c-1.1 0-2-.9-2-2s.9-2 2-2zm-2-1.46c-1.19.69-2 1.99-2 3.46s.81 2.77 2 3.46V18H4v-2.54c1.19-.69 2-1.99 2-3.46s-.81-2.77-2-3.46V6h16v2.54z"/></svg>
-                                          </div>
-                                          <div className="flex flex-col items-start">
-                                              <span className="text-sm font-bold text-gray-200 group-hover:text-indigo-300 transition-colors">Live Tickets</span>
-                                              <span className="text-[9px] text-gray-500 uppercase tracking-wide">Ticketmaster / Live Nation</span>
-                                          </div>
-                                      </div>
-                                      <svg className="w-4 h-4 text-gray-600 group-hover:translate-x-1 transition-transform" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" /></svg>
-                                 </button>
-                                 
-                                 {/* 3. Merch (Redbubble/Merchbar) */}
-                                 <button
-                                      onClick={() => openMarketplace(`https://www.merchbar.com/search?q=${encodeURIComponent(selection.data.label)}`)}
-                                      className="flex items-center justify-between bg-zinc-800 hover:bg-zinc-700 hover:border-pink-600/50 text-white p-3 rounded-lg border border-zinc-700 transition-all group"
-                                 >
-                                      <div className="flex items-center gap-3">
-                                          <div className="w-8 h-8 rounded-full bg-pink-900/40 flex items-center justify-center text-pink-400">
-                                              <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M21.9 8.4l-1.6-1.6-5.8-5.8c-.8-.8-2-.8-2.8 0L5.9 6.8l-1.6 1.6c-.6.6-.9 1.4-.9 2.2v9.4c0 1.1.9 2 2 2h13.2c1.1 0 2-.9 2-2v-9.4c0-.8-.3-1.6-.9-2.2zm-9.3-5c.4-.4 1-.4 1.4 0l4.4 4.4H12.6l-2-2 2-2.4zM5.4 10.6c.2-.2.4-.3.7-.3h11.8c.3 0 .5.1.7.3.2.2.3.4.3.7v9.4H5.1v-9.4c0-.3.1-.5.3-.7z"/></svg>
-                                          </div>
-                                          <div className="flex flex-col items-start">
-                                              <span className="text-sm font-bold text-gray-200 group-hover:text-pink-300 transition-colors">Merch & Tees</span>
-                                              <span className="text-[9px] text-gray-500 uppercase tracking-wide">Official Merch Store</span>
-                                          </div>
-                                      </div>
-                                      <svg className="w-4 h-4 text-gray-600 group-hover:translate-x-1 transition-transform" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" /></svg>
-                                 </button>
-                             </div>
-                         </div>
-                     )}
+                     {selection.type === 'link' && selection.data.influenceContext && (
+                        <div className="mb-6 p-4 bg-zinc-900 border border-zinc-700 rounded-lg">
+                            <h4 className="text-xs font-bold text-gray-400 uppercase tracking-widest mb-2">Context</h4>
+                            <p className="text-gray-200 text-sm italic">"{selection.data.influenceContext}"</p>
+                        </div>
+                    )}
 
                      {selection.type === 'link' && selection.data.influenceContext && (
                         <div className="mb-6 p-4 bg-zinc-900 border border-zinc-700 rounded-lg">
-                            <h4 className="text-xs font-bold text-gray-500 uppercase tracking-widest mb-2">Context</h4>
+                            <h4 className="text-xs font-bold text-gray-400 uppercase tracking-widest mb-2">Context</h4>
                             <p className="text-gray-200 text-sm italic">"{selection.data.influenceContext}"</p>
                         </div>
                     )}
@@ -574,6 +513,77 @@ const BandPanel: React.FC<BandPanelProps> = ({ selection, onClose, onUpdateNode,
                              </div>
                         </div>
                     )}
+
+                     {/* MONETIZATION MODULE (Skimlinks/Sovrn Optimized) */}
+                     {selection.type === 'node' && (
+                         <div className="mt-8 mb-8 p-4 bg-zinc-900/50 border border-zinc-800 rounded-xl relative overflow-hidden group">
+                             <div className="absolute top-0 right-0 p-2 opacity-50">
+                                <svg className="w-12 h-12 text-zinc-800" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 17h-2v-2h2v2zm2.07-7.75l-.9.92C13.45 12.9 13 13.5 13 15h-2v-.5c0-1.1.45-2.1 1.17-2.83l1.24-1.26c.37-.36.59-.86.59-1.41 0-1.1-.9-2-2-2s-2 .9-2 2H8c0-2.21 1.79-4 4-4s4 1.79 4 4c0 .88-.36 1.68-.93 2.25z"/></svg>
+                             </div>
+                             
+                             <h3 className="text-gray-400 font-bold uppercase tracking-widest text-[10px] mb-4 flex items-center gap-2">
+                                 <span>Official Commerce Channels</span>
+                                 <span className="w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse"></span>
+                             </h3>
+                             
+                             <div className="grid grid-cols-1 gap-2 relative z-10">
+                                 
+                                 {/* 1. Vintage Vinyl (eBay) */}
+                                 <button
+                                     onClick={() => openMarketplace(`https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent(selection.data.label + ' vinyl record')}&_sacat=176985`)}
+                                     className="flex items-center justify-between bg-zinc-800 hover:bg-zinc-700 hover:border-amber-700/50 text-white p-3 rounded-lg border border-zinc-700 transition-all group"
+                                 >
+                                     <div className="flex items-center gap-3">
+                                         <div className="w-8 h-8 rounded-full bg-amber-900/40 flex items-center justify-center text-amber-500">
+                                             <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 14.5c-2.49 0-4.5-2.01-4.5-4.5S9.51 7.5 12 7.5s4.5 2.01 4.5 4.5-2.01 4.5-4.5 4.5zm0-5.5c-.55 0-1 .45-1 1s.45 1 1 1 1-.45 1-1-.45-1-1-1z"/></svg>
+                                         </div>
+                                         <div className="flex flex-col items-start">
+                                             <span className="text-sm font-bold text-gray-200 group-hover:text-amber-400 transition-colors">Vintage Vinyl</span>
+                                             <span className="text-[9px] text-gray-400 uppercase tracking-wide">Acquire from eBay</span>
+                                         </div>
+                                     </div>
+                                     <svg className="w-4 h-4 text-gray-500 group-hover:translate-x-1 transition-transform" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" /></svg>
+                                 </button>
+
+                                 {/* 2. Tickets (Ticketmaster/SeatGeek) */}
+                                 <button
+                                      onClick={() => openMarketplace(`https://www.ticketmaster.com/search?q=${encodeURIComponent(selection.data.label)}`)}
+                                      className="flex items-center justify-between bg-zinc-800 hover:bg-zinc-700 hover:border-indigo-600/50 text-white p-3 rounded-lg border border-zinc-700 transition-all group"
+                                 >
+                                      <div className="flex items-center gap-3">
+                                          <div className="w-8 h-8 rounded-full bg-indigo-900/40 flex items-center justify-center text-indigo-400">
+                                              <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M22 10V6a2 2 0 00-2-2H4a2 2 0 00-2 2v4c1.1 0 2 .9 2 2s-.9 2-2 2v4a2 2 0 002 2h16a2 2 0 002-2v-4c-1.1 0-2-.9-2-2s.9-2 2-2zm-2-1.46c-1.19.69-2 1.99-2 3.46s.81 2.77 2 3.46V18H4v-2.54c1.19-.69 2-1.99 2-3.46s-.81-2.77-2-3.46V6h16v2.54z"/></svg>
+                                          </div>
+                                          <div className="flex flex-col items-start">
+                                              <span className="text-sm font-bold text-gray-200 group-hover:text-indigo-300 transition-colors">Live Tickets</span>
+                                              <span className="text-[9px] text-gray-400 uppercase tracking-wide">Ticketmaster / Live Nation</span>
+                                          </div>
+                                      </div>
+                                      <svg className="w-4 h-4 text-gray-500 group-hover:translate-x-1 transition-transform" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" /></svg>
+                                 </button>
+                                 
+                                 {/* 3. Merch (Redbubble/Merchbar) */}
+                                 <button
+                                      onClick={() => openMarketplace(`https://www.merchbar.com/search?q=${encodeURIComponent(selection.data.label)}`)}
+                                      className="flex items-center justify-between bg-zinc-800 hover:bg-zinc-700 hover:border-pink-600/50 text-white p-3 rounded-lg border border-zinc-700 transition-all group"
+                                 >
+                                      <div className="flex items-center gap-3">
+                                          <div className="w-8 h-8 rounded-full bg-pink-900/40 flex items-center justify-center text-pink-400">
+                                              <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M21.9 8.4l-1.6-1.6-5.8-5.8c-.8-.8-2-.8-2.8 0L5.9 6.8l-1.6 1.6c-.6.6-.9 1.4-.9 2.2v9.4c0 1.1.9 2 2 2h13.2c1.1 0 2-.9 2-2v-9.4c0-.8-.3-1.6-.9-2.2zm-9.3-5c.4-.4 1-.4 1.4 0l4.4 4.4H12.6l-2-2 2-2.4zM5.4 10.6c.2-.2.4-.3.7-.3h11.8c.3 0 .5.1.7.3.2.2.3.4.3.7v9.4H5.1v-9.4c0-.3.1-.5.3-.7z"/></svg>
+                                          </div>
+                                          <div className="flex flex-col items-start">
+                                              <span className="text-sm font-bold text-gray-200 group-hover:text-pink-300 transition-colors">Merch & Tees</span>
+                                              <span className="text-[9px] text-gray-400 uppercase tracking-wide">Official Merch Store</span>
+                                          </div>
+                                      </div>
+                                      <svg className="w-4 h-4 text-gray-500 group-hover:translate-x-1 transition-transform" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" /></svg>
+                                 </button>
+                             </div>
+                         </div>
+                     )}
+
+
+
                 </div>
             )}
           </div>
@@ -583,11 +593,12 @@ const BandPanel: React.FC<BandPanelProps> = ({ selection, onClose, onUpdateNode,
         {activeTab === 'genome' && selection.type === 'node' && (
              <div className="p-4 space-y-6">
                  {/* Header Status */}
+                 <p className="text-xs text-gray-400 leading-relaxed">Each trait is scored 0–5 for how strongly it shapes this band's sound. Template scores are estimates until the genome is sequenced.</p>
                  <div className="flex justify-between items-center bg-zinc-900 p-3 rounded-lg border border-zinc-800">
                      <div>
-                         <div className="text-[10px] uppercase font-bold text-gray-500">Data Source</div>
+                         <div className="text-[10px] uppercase font-bold text-gray-400">Data Source</div>
                          <div className={`text-xs font-bold ${selection.data.isSequenced ? 'text-emerald-400' : 'text-yellow-500'}`}>
-                             {selection.data.isSequenced ? 'AI Sequenced' : 'Standard'}
+                             {selection.data.isSequenced ? 'AI Sequenced' : 'Genre template (estimate)'}
                          </div>
                      </div>
                      {!selection.data.isSequenced && (
@@ -610,7 +621,7 @@ const BandPanel: React.FC<BandPanelProps> = ({ selection, onClose, onUpdateNode,
                              
                              return (
                                  <div key={layerId} className="animate-fadeIn">
-                                     <h4 className="text-[10px] font-black text-gray-500 uppercase tracking-widest mb-2 border-b border-zinc-800 pb-1">
+                                     <h4 className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-2 border-b border-zinc-800 pb-1">
                                          {layerId}: {layerDef?.name || 'Unknown Layer'}
                                      </h4>
                                      <div className="space-y-1">
@@ -630,12 +641,12 @@ const BandPanel: React.FC<BandPanelProps> = ({ selection, onClose, onUpdateNode,
                                                                 e.stopPropagation();
                                                                 onTraceMarker(tracedMarker?.id === m.id ? null : { id: m.id, name: m.id, layerName: layerDef?.name || '' });
                                                             }}
-                                                            className={`ml-2 text-[9px] px-1.5 py-0.5 rounded border uppercase font-bold transition-all ${tracedMarker?.id === m.id ? 'bg-emerald-500 text-white border-emerald-500' : 'border-zinc-600 text-gray-500 hover:border-emerald-500 hover:text-emerald-400'}`}
+                                                            className={`ml-2 text-[9px] px-1.5 py-0.5 rounded border uppercase font-bold transition-all ${tracedMarker?.id === m.id ? 'bg-emerald-500 text-white border-emerald-500' : 'border-zinc-600 text-gray-400 hover:border-emerald-500 hover:text-emerald-400'}`}
                                                          >
                                                              {tracedMarker?.id === m.id ? 'Tracing' : 'Trace'}
                                                          </button>
                                                      </div>
-                                                     <span className="text-[10px] text-gray-600 font-mono">{m.id}</span>
+                                                     <span className="text-[10px] text-gray-500 font-mono">{m.id}</span>
                                                  </div>
                                                  {/* Signal Meter */}
                                                  <SignalMeter value={m.value} />
@@ -647,7 +658,7 @@ const BandPanel: React.FC<BandPanelProps> = ({ selection, onClose, onUpdateNode,
                          })}
                      </div>
                  ) : (
-                     <div className="text-center py-10 text-gray-500">
+                     <div className="text-center py-10 text-gray-400">
                          No DNA profile available.
                      </div>
                  )}
@@ -670,7 +681,7 @@ const BandPanel: React.FC<BandPanelProps> = ({ selection, onClose, onUpdateNode,
           <div className="flex flex-col h-full">
             <div className="flex-1 p-4 space-y-4">
               {chatMessages.length === 0 && (
-                <div className="text-center text-gray-500 mt-10 text-sm">
+                <div className="text-center text-gray-400 mt-10 text-sm">
                   <p>Ask anything about {selection.type === 'node' ? selection.data.label : 'this connection'}.</p>
                 </div>
               )}

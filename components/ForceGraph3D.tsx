@@ -300,7 +300,7 @@ const ForceGraph = forwardRef<any, ForceGraph3DProps>(({
   // --- VISUALIZATION HELPERS ---
 
   const getNodeThreeObject = useCallback((node: BandNode) => {
-    let isVisible = false; // Default invisible labels
+    let isVisible = node.tier === 'core'; // Core bands are always labelled
     const isSelected = node.id === selectedNodeId;
     const isHighlighted = highlightedNodeIds?.has(node.id);
     const isHovered = hoveredNode?.id === node.id;
@@ -371,7 +371,8 @@ const ForceGraph = forwardRef<any, ForceGraph3DProps>(({
         depthTest: !(isSelected || isHighlighted || isHovered) // Always on top if active
     }));
     
-    sprite.scale.set(canvas.width / 10, canvas.height / 10, 1);
+    const labelScale = isSelected || isHighlighted || isHovered ? 10 : 4; // Default labels were too small to read
+    sprite.scale.set(canvas.width / labelScale, canvas.height / labelScale, 1);
     sprite.position.set(0, (isSelected || isHighlighted || isHovered) ? -node.size - 10 : -node.size - 4, 0); 
     
     if (isSelected || isHighlighted || isHovered) {
@@ -404,11 +405,11 @@ const ForceGraph = forwardRef<any, ForceGraph3DProps>(({
                     AUDIO<span className="text-indigo-500">X</span>
                 </h1>
                 <p className="text-indigo-400 text-[10px] md:text-xs font-mono tracking-[0.2em] mt-1 ml-0.5 uppercase">
-                    Musical DNA Engine v4.0.1
+                    Map the DNA of rock &amp; metal
                 </p>
             </div>
             <div className="mt-2 flex items-center gap-2">
-               <span className="bg-zinc-900/80 text-gray-500 text-[9px] px-2 py-0.5 rounded border border-zinc-800 backdrop-blur-sm">
+               <span className="bg-zinc-900/80 text-gray-400 text-[9px] px-2 py-0.5 rounded border border-zinc-800 backdrop-blur-sm">
                  SPACE + DRAG TO PAN
                </span>
             </div>
@@ -574,7 +575,7 @@ const ForceGraph = forwardRef<any, ForceGraph3DProps>(({
         {/* Influence Legend (Hidden if highlighting discovery) */}
         {selectedNodeId && !highlightedNodeIds?.size && (
             <div className="absolute top-20 right-6 z-20 bg-zinc-900/80 backdrop-blur-md p-3 rounded-lg border border-zinc-700 animate-fadeIn pointer-events-none hidden sm:block">
-                <div className="text-[10px] uppercase font-bold text-gray-500 mb-2 tracking-wider">Influence Flow</div>
+                <div className="text-[10px] uppercase font-bold text-gray-400 mb-2 tracking-wider">Influence Flow</div>
                 <div className="flex items-center gap-2 mb-1">
                     <span className="w-3 h-0.5 bg-[#e879f9] shadow-[0_0_5px_#e879f9]"></span>
                     <span className="text-xs text-gray-300">Influenced By (Input)</span>
