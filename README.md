@@ -1,20 +1,30 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
-</div>
+# AudioX: Musical DNA through History
 
-# Run and deploy your AI Studio app
+An interactive genealogy of rock and metal that traces how bands inherit sound from one another.
 
-This contains everything you need to run your app locally.
+## What it is
 
-View your app in AI Studio: https://ai.studio/apps/drive/1aNDLKEu2xn0HO6zBsp_BA4xkkKbhRJ24
+Every band is a node in a force-directed graph, linked to the bands that shaped it. Each one carries a "musical DNA" profile of markers in layers that run from raw waveform features to harmony and historical era, and children inherit traits from their influences.
 
-## Run Locally
+- 2D and 3D force graphs with animated influence paths (D3 and Three.js)
+- A band panel with background, a genome view and an AI chat about the band
+- A synth panel that blends traits such as heaviness, speed, groove and mood
+- Search, guided tour, and an "add band" flow
 
-**Prerequisites:**  Node.js
+## Tech
 
+React 19, TypeScript, Vite, D3, Three.js and Google Gemini.
 
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+## Run locally
+
+```bash
+npm install
+echo "GEMINI_API_KEY=your-key" > .env.local
+npm run dev
+```
+
+The Gemini key powers the AI chat. The graph works without it.
+
+## License
+
+MIT
