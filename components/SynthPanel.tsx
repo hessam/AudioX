@@ -15,7 +15,7 @@ const Slider: React.FC<{ label: string, value: number, onChange: (val: number) =
     <div className="flex flex-col gap-1 mb-3">
         <div className="flex justify-between items-end">
             <span className="text-[9px] font-bold uppercase tracking-widest text-gray-400 truncate pr-2">{label}</span>
-            <span className={`text-[10px] font-mono font-bold ${value > 0 ? 'text-white' : 'text-gray-600'}`}>{value}%</span>
+            <span className={`text-[10px] font-mono font-bold ${value > 0 ? 'text-white' : 'text-gray-500'}`}>{value}%</span>
         </div>
         <div className="relative h-4 w-full flex items-center group">
             {/* Track Background */}
@@ -52,9 +52,9 @@ const SynthPanel: React.FC<SynthPanelProps> = ({ params, onChange, onReset, matc
     const isActive = Object.values(params).some((v: number) => v > 0);
 
     return (
-        <div className={`absolute left-4 bottom-4 z-30 transition-all duration-500 ease-in-out w-[calc(100vw-32px)] max-w-[340px] ${isOpen ? 'translate-y-0' : 'translate-y-[calc(100%+24px)]'}`}>
-            {/* Toggle Tab */}
-            <div 
+        <div className={`absolute left-4 bottom-4 z-30 transition-all duration-500 ease-in-out w-[calc(100vw-32px)] max-w-[340px] ${isOpen ? 'translate-y-0' : 'translate-y-[calc(100%+24px)] invisible pointer-events-none'}`}>
+            {/* Toggle Tab (closes the panel; opened from the More menu) */}
+            {isOpen && <div 
                 onClick={onToggle}
                 className={`absolute -top-10 left-0 h-10 px-4 flex items-center gap-2 bg-zinc-900 border border-zinc-700 rounded-t-lg cursor-pointer shadow-xl hover:bg-zinc-800 transition-colors ${isOpen ? 'text-indigo-400 border-b-0' : 'text-gray-400'}`}
             >
@@ -65,7 +65,7 @@ const SynthPanel: React.FC<SynthPanelProps> = ({ params, onChange, onReset, matc
                 {isActive && !isOpen && (
                     <span className="w-1.5 h-1.5 rounded-full bg-indigo-500 animate-pulse ml-1"></span>
                 )}
-            </div>
+            </div>}
 
             {/* Main Panel */}
             <div className="w-full bg-zinc-900/95 backdrop-blur-xl border border-zinc-700 rounded-tr-xl rounded-br-xl rounded-bl-xl p-5 shadow-2xl relative">
@@ -73,9 +73,9 @@ const SynthPanel: React.FC<SynthPanelProps> = ({ params, onChange, onReset, matc
                     <h3 className="text-white font-black italic text-base tracking-tighter">REVERSE ENGINEER</h3>
                     <div className="flex items-center gap-2">
                         {isActive && (
-                            <button onClick={onReset} className="text-[9px] text-gray-500 hover:text-white underline font-bold">RESET</button>
+                            <button onClick={onReset} className="text-[9px] text-gray-400 hover:text-white underline font-bold">RESET</button>
                         )}
-                        <span className={`text-[9px] font-bold px-2 py-0.5 rounded ${matchCount > 0 ? 'bg-indigo-600 text-white' : 'bg-zinc-800 text-gray-500'}`}>
+                        <span className={`text-[9px] font-bold px-2 py-0.5 rounded ${matchCount > 0 ? 'bg-indigo-600 text-white' : 'bg-zinc-800 text-gray-400'}`}>
                             {isActive ? `${matchCount} MATCHES` : 'IDLE'}
                         </span>
                     </div>
@@ -140,7 +140,7 @@ const SynthPanel: React.FC<SynthPanelProps> = ({ params, onChange, onReset, matc
                 </div>
 
                 <div className="mt-3 pt-3 border-t border-zinc-800 text-center">
-                    <p className="text-[9px] text-gray-600">
+                    <p className="text-[9px] text-gray-500">
                         Adjust sliders to filter bands. <br/>
                         <span className="text-indigo-400 opacity-60">Engine v2.0 (Hybrid DNA + Meta)</span>
                     </p>

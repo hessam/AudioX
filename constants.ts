@@ -12,7 +12,7 @@ export const LINKS: BandLink[] = [
     
     // Hendrix Influence
     { source: "Jimi Hendrix", target: "Cream", width: 5, influenceType: 'stylistic', influenceContext: "Mutual admiration; Clapton was famously intimidated by Hendrix's technique." }, 
-    { source: "Jimi Hendrix", target: "Black Sabbath", width: 3, influenceType: 'stylistic', influenceContext: "The heavy, down-tuned tritone sound influenced Iommi." },
+    { source: "Jimi Hendrix", target: "Black Sabbath", width: 3, influenceType: 'stylistic', influenceContext: "Hendrix's heavy, distorted blues sound pointed toward Sabbath's riff-based heaviness; Iommi's down-tuning came after a factory accident." },
     { source: "Jimi Hendrix", target: "Deep Purple", width: 3, influenceType: 'stylistic', influenceContext: "Ritchie Blackmore adopted the heavy feedback and Stratocaster abuse." },
     { source: "Jimi Hendrix", target: "Stevie Ray Vaughan", width: 5, influenceType: 'stylistic', influenceContext: "SRV built his entire style on Hendrix's vocabulary, notably covering 'Voodoo Child'." },
 
@@ -531,9 +531,35 @@ const RAW_NODES: BandNode[] = [
 ];
 
 // Apply Initial DNA
+// Formation year per band (approximate; used for the time axis). Review before release.
+export const FORMED_YEAR: Record<string, number> = {
+    "Robert Johnson": 1930, "Muddy Waters": 1943, "Chuck Berry": 1955, "Little Richard": 1951, "Miles Davis": 1945,
+    "The Animals": 1962, "The Beatles": 1960, "Rolling Stones": 1962, "Jimi Hendrix": 1966, "The Doors": 1965, "Cream": 1966,
+    "Lynyrd Skynyrd": 1964, "Allman Bros": 1969, "ZZ Top": 1969, "Eagles": 1971, "Led Zeppelin": 1968,
+    "Uriah Heep": 1969, "Deep Purple": 1968, "Kansas": 1973, "Rush": 1968, "Queen": 1970, "Meat Loaf": 1973,
+    "Blue Oyster Cult": 1967, "Pink Floyd": 1965, "Yes": 1968, "Black Sabbath": 1968, "Judas Priest": 1969,
+    "Motorhead": 1975, "Iron Maiden": 1975, "Metallica": 1981, "Slayer": 1981, "Pantera": 1981, "Nirvana": 1987,
+    "Soundgarden": 1984, "Ghost": 2006, "Tool": 1990, "Dream Theater": 1985, "Run-D.M.C.": 1981, "Beastie Boys": 1981,
+    "Public Enemy": 1982, "Nine Inch Nails": 1988, "Kraftwerk": 1970, "Daft Punk": 1993, "Massive Attack": 1988,
+    "Aerosmith": 1970, "Stevie Ray Vaughan": 1979, "Radiohead": 1985, "Primus": 1984, "Demons and Wizards": 1999,
+};
+
+// Genre lanes: the vertical axis. Index matches the node `group` value.
+export const LANES: { group: number; name: string }[] = [
+    { group: 0, name: "Blues & Early Rock" },
+    { group: 1, name: "British Invasion & Psych" },
+    { group: 2, name: "Southern & Hard Rock" },
+    { group: 3, name: "Prog & Theatrical" },
+    { group: 4, name: "Heavy Metal" },
+    { group: 5, name: "Thrash, Groove & Grunge" },
+    { group: 6, name: "Modern & Experimental" },
+    { group: 7, name: "Branches: Hip-hop, Electronic" },
+];
+
 const NODES_WITH_DNA = RAW_NODES.map(node => ({
     ...node,
-    dnaProfile: generateInitialDna(node.id, node.group)
+    dnaProfile: generateInitialDna(node.id, node.group),
+    year: FORMED_YEAR[node.id] ?? (parseInt(node.title.split('|')[1] ?? '', 10) || 1970)
 }));
 
 // Apply Inheritance (Post-Processing)

@@ -43,9 +43,9 @@ const TourOverlay: React.FC<TourOverlayProps> = ({ tour, currentStepIndex, isPla
                 <div className="flex justify-between items-center mb-4 border-b border-zinc-800 pb-2">
                     <div>
                         <h2 className="text-sm font-black text-indigo-400 uppercase tracking-widest">{tour.title}</h2>
-                        <span className="text-xs text-gray-500 font-mono">CHAPTER {currentStepIndex + 1} OF {tour.steps.length}</span>
+                        <span className="text-xs text-gray-400 font-mono">CHAPTER {currentStepIndex + 1} OF {tour.steps.length}</span>
                     </div>
-                    <button onClick={onExit} className="text-gray-500 hover:text-white px-3 py-1 bg-zinc-800 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors">
+                    <button onClick={onExit} className="text-gray-400 hover:text-white px-3 py-1 bg-zinc-800 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors">
                         Exit Tour
                     </button>
                 </div>

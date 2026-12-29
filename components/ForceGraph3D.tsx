@@ -1,9 +1,9 @@
 
-import React, { useEffect, useRef, useCallback, useImperativeHandle, forwardRef, useState } from 'react';
+import React, { useEffect, useRef, useCallback, useImperativeHandle, forwardRef, useState, useMemo } from 'react';
 import ForceGraph3D from 'react-force-graph-3d';
 import * as THREE from 'three';
-import * as d3 from 'd3';
 import { BandNode, BandLink, GraphData, SelectionType, TracedMarker } from '../types';
+import { LANES } from '../constants';
 
 interface ForceGraph3DProps {
   data: GraphData;
@@ -16,31 +16,96 @@ interface ForceGraph3DProps {
   isTourActive?: boolean;
   tracedMarker: TracedMarker | null;
   synthResults?: Map<string, number> | null;
-  highlightedNodeIds?: Set<string>; // New Prop for AI Discoveries
+  highlightedNodeIds?: Set<string>; // New Prop for AI Discoveries (gold, enlarged)
+  routeNodeIds?: Set<string>; // Directions route (gold, not enlarged)
+  timelineYear?: number | null; // Bands formed after this year are dimmed
+  compact?: boolean; // Phone mode: bigger nodes and labels, touch-friendly camera
 }
 
-// Custom Force Z
-function forceZ(z: number | ((d: any) => number)) {
-  let nodes: any[];
-  let strength = 0.1;
+// --- LAYOUT: time runs left to right, genre lanes run top to bottom ---
+const MIN_YEAR = 1930;
+const MAX_YEAR = 2025;
+const X_SPAN = 1800;   // width of the time axis in scene units
+const LANE_GAP = 150;  // vertical distance between genre lanes
+export const yearToX = (year: number) => -X_SPAN / 2 + ((year - MIN_YEAR) / (MAX_YEAR - MIN_YEAR)) * X_SPAN;
+export const laneToY = (group: number) => (3.5 - group) * LANE_GAP;
+// Small stable depth offset so bands from the same year and lane don't stack
+export const depthFor = (id: string) => {
+  let h = 0;
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) | 0;
+  return (Math.abs(h) % 160) - 80;
+};
 
-  function force(alpha: number) {
-    for (let i = 0, n = nodes.length; i < n; ++i) {
-      const node = nodes[i];
-      const target = typeof z === "function" ? z(node) : z;
-      if (node.vz !== undefined && node.z !== undefined) {
-          node.vz += (target - node.z) * strength * alpha;
-      }
-    }
+// --- LABELS: textures are created once per style and reused ---
+interface LabelTexture { tex: THREE.CanvasTexture; width: number; height: number }
+interface LabelEntry {
+  sprite: THREE.Sprite;
+  variants: Map<string, LabelTexture>;
+  wantVisible: boolean; // Wanted by the current state; screen-space collisions can still hide it
+  rank: number;         // Collision priority: hovered 3, selected 2, discovered/route 1, others 0
+  priority: number;     // Tie-break within a rank: bigger bands win
+  baseOpacity: number;  // Opacity when fully shown
+  alpha: number;        // Current opacity; eased toward the target so labels fade instead of blinking
+  shown: boolean;       // Was shown last frame (drives the hysteresis margin)
+}
+
+interface ScreenBox { x0: number; x1: number; y0: number; y1: number }
+const boxesOverlap = (a: ScreenBox, b: ScreenBox) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+
+function makeLabelTexture(text: string, fontSize: number, color: string, glow?: string): LabelTexture {
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d')!;
+  const font = `bold ${fontSize}px Arial, sans-serif`;
+  ctx.font = font;
+  canvas.width = Math.ceil(ctx.measureText(text).width) + 20;
+  canvas.height = fontSize + 40;
+  ctx.font = font; // resizing the canvas resets its state
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  if (glow) {
+    ctx.shadowColor = glow;
+    ctx.shadowBlur = 20;
+  } else {
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.8)';
+    ctx.shadowBlur = 4;
+    ctx.shadowOffsetX = 2;
+    ctx.shadowOffsetY = 2;
   }
+  ctx.fillStyle = color;
+  ctx.fillText(text, canvas.width / 2, canvas.height / 2);
+  return { tex: new THREE.CanvasTexture(canvas), width: canvas.width, height: canvas.height };
+}
 
-  force.initialize = (_nodes: any[]) => nodes = _nodes;
-  force.strength = (_strength: number) => {
-    strength = _strength;
-    return force;
+// Lanes, rails and decade ticks. Built once; gives the space its meaning.
+function buildTimeAxis(scene: THREE.Scene) {
+  if (scene.getObjectByName('timeAxis')) return;
+  const group = new THREE.Group();
+  group.name = 'timeAxis';
+  const half = X_SPAN / 2;
+  const railMat = new THREE.LineBasicMaterial({ color: 0x2a2a2a, transparent: true, opacity: 0.6 });
+  const rail = (a: THREE.Vector3, b: THREE.Vector3) => new THREE.Line(new THREE.BufferGeometry().setFromPoints([a, b]), railMat);
+  const label = (text: string, x: number, y: number, size: number, color: string) => {
+    const t = makeLabelTexture(text, size, color);
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: t.tex, transparent: true, depthWrite: false }));
+    sprite.scale.set(t.width / 2, t.height / 2, 1); // Lane and decade labels read at a distance
+    sprite.position.set(x, y, 0);
+    return sprite;
   };
 
-  return force;
+  LANES.forEach(l => {
+    const y = laneToY(l.group);
+    group.add(rail(new THREE.Vector3(-half, y, 0), new THREE.Vector3(half, y, 0)));
+    group.add(label(l.name, -half - 140, y, 40, 'rgba(210, 210, 210, 0.9)'));
+  });
+
+  const bottom = laneToY(7) - LANE_GAP;
+  group.add(rail(new THREE.Vector3(-half, bottom, 0), new THREE.Vector3(half, bottom, 0)));
+  for (let decade = 1930; decade <= 2020; decade += 10) {
+    const x = yearToX(decade);
+    group.add(rail(new THREE.Vector3(x, bottom, 0), new THREE.Vector3(x, bottom + 14, 0)));
+    group.add(label(`${decade}s`, x, bottom - 30, 36, 'rgba(160, 160, 160, 0.8)'));
+  }
+  scene.add(group);
 }
 
 // Wrap in forwardRef to allow Parent (App) to control Camera
@@ -55,11 +120,17 @@ const ForceGraph = forwardRef<any, ForceGraph3DProps>(({
   isTourActive,
   tracedMarker,
   synthResults,
-  highlightedNodeIds
+  highlightedNodeIds,
+  routeNodeIds,
+  timelineYear = null,
+  compact = false
 }, ref) => {
+  // Gold glow applies to both discoveries and route bands; only discoveries grow
+  const glowIds = useMemo(() => new Set([...(highlightedNodeIds ?? []), ...(routeNodeIds ?? [])]), [highlightedNodeIds, routeNodeIds]);
   const fgRef = useRef<any>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const [hoveredNode, setHoveredNode] = useState<BandNode | null>(null);
+  const hoverClearTimer = useRef<number | undefined>(undefined);
   const isSynthActive = !!synthResults;
 
   // Expose internal ref methods to parent
@@ -69,7 +140,8 @@ const ForceGraph = forwardRef<any, ForceGraph3DProps>(({
       },
       d3Force: (name: string, force: any) => {
           if (fgRef.current) fgRef.current.d3Force(name, force);
-      }
+      },
+      cameraFov: (): number => fgRef.current?.camera()?.fov ?? 50
   }));
 
   // --- SPACE KEY PANNING LOGIC ---
@@ -179,17 +251,6 @@ const ForceGraph = forwardRef<any, ForceGraph3DProps>(({
   useEffect(() => {
     if (!fgRef.current) return;
 
-    const simulation = fgRef.current.d3Force('charge');
-    if(simulation) simulation.strength(-120); 
-    
-    fgRef.current.d3Force('x', d3.forceX((d: BandNode) => {
-        const groupSpacing = 150; 
-        return (d.group - 3.5) * groupSpacing;
-    }).strength(0.4));
-    
-    fgRef.current.d3Force('y', d3.forceY(0).strength(0.1));
-    fgRef.current.d3Force('z', forceZ(0).strength(0.1));
-
     const scene = fgRef.current.scene();
 
     // Add Starfield
@@ -217,57 +278,21 @@ const ForceGraph = forwardRef<any, ForceGraph3DProps>(({
         scene.add(directionalLight);
     }
 
-    // Add Timeline Axis
-    if (!scene.getObjectByName('timelineAxis')) {
-        const timelineGroup = new THREE.Group();
-        timelineGroup.name = 'timelineAxis';
-        const yOffset = -200;
-        
-        // Line
-        const material = new THREE.LineBasicMaterial({ color: 0x444444, transparent: true, opacity: 0.3 });
-        const points = [new THREE.Vector3(-800, yOffset, 0), new THREE.Vector3(800, yOffset, 0)];
-        const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(points), material);
-        timelineGroup.add(line);
-
-        // Arrow Head
-        const arrowHead = new THREE.Mesh(
-            new THREE.ConeGeometry(8, 30, 32), 
-            new THREE.MeshBasicMaterial({ color: 0x666666, transparent: true, opacity: 0.5 })
-        );
-        arrowHead.position.set(800, yOffset, 0);
-        arrowHead.rotation.z = -Math.PI / 2;
-        timelineGroup.add(arrowHead);
-
-        // Labels
-        const createLabel = (text: string, x: number, align: 'left' | 'center' | 'right') => {
-            const canvas = document.createElement('canvas');
-            const ctx = canvas.getContext('2d');
-            if(ctx) {
-                const fontSize = 60;
-                ctx.font = `Bold ${fontSize}px Arial`;
-                const metrics = ctx.measureText(text);
-                canvas.width = metrics.width + 40;
-                canvas.height = fontSize + 40;
-                ctx.font = `Bold ${fontSize}px Arial`;
-                ctx.fillStyle = 'rgba(150, 150, 150, 0.5)';
-                ctx.textAlign = 'center';
-                ctx.textBaseline = 'middle';
-                ctx.fillText(text, canvas.width / 2, canvas.height / 2);
-                
-                const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(canvas), transparent: true, opacity: 0.6 }));
-                sprite.scale.set(canvas.width / 2, canvas.height / 2, 1);
-                sprite.position.set(x, yOffset - 40, 0);
-                return sprite;
-            }
-            return null;
-        };
-
-        const startLabel = createLabel("◀ THE ORIGIN (1950s)", -850, 'right');
-        if(startLabel) timelineGroup.add(startLabel);
-        const endLabel = createLabel("FUTURE SOUNDS (2020s) ▶", 850, 'left');
-        if(endLabel) timelineGroup.add(endLabel);
-
-        scene.add(timelineGroup);
+    buildTimeAxis(scene);
+    // Cap pixel density: big win on retina screens with little visible loss
+    fgRef.current.renderer().setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    if (compact) {
+      // One finger pans, two fingers pinch to zoom. Start on the busiest decades, not the whole timeline.
+      const controls = fgRef.current.controls();
+      if (controls?.touches) {
+        controls.touches.ONE = THREE.TOUCH.PAN;
+        controls.touches.TWO = THREE.TOUCH.DOLLY_PAN;
+        controls.screenSpacePanning = true;
+      }
+      fgRef.current.cameraPosition({ x: -50, y: 0, z: 1300 }, { x: -50, y: 0, z: 0 }, 0);
+    } else {
+      // Frame the whole timeline on load
+      fgRef.current.cameraPosition({ x: 0, y: 0, z: 2100 }, { x: 0, y: 0, z: 0 }, 0);
     }
   }, []); 
 
@@ -278,112 +303,203 @@ const ForceGraph = forwardRef<any, ForceGraph3DProps>(({
     if (effectiveTargetId && fgRef.current) {
       const node = data.nodes.find(n => n.id === effectiveTargetId);
       if (node) {
-        const distance = isTourActive ? 80 : 150;
-        const x = node.x || 0;
-        const y = node.y || 0;
-        const z = node.z || 0;
-
-        fgRef.current.cameraPosition(
-          { x: x, y: y + 20, z: z + distance }, 
-          { x: x, y: y, z: z }, 
-          isTourActive ? 2500 : 1000 
-        );
-
-        if(!isTourActive) {
-            setTimeout(() => onNodeClick(node), 200);
+        if (isTourActive) {
+          const x = node.x || 0;
+          const y = node.y || 0;
+          const z = node.z || 0;
+          fgRef.current.cameraPosition({ x, y: y + 20, z: z + 80 }, { x, y, z }, 2500);
+        } else {
+          // Selecting a band frames it with its relations (done by the app), not a close-up
+          onNodeClick(node);
         }
       }
     }
   }, [searchTargetId, focusedNodeId, isTourActive, data.nodes, onNodeClick]);
 
 
-  // --- VISUALIZATION HELPERS ---
+  // --- LAYOUT: fixed positions from year and lane ---
+  useEffect(() => {
+    data.nodes.forEach(n => {
+      const x = yearToX(n.year ?? 1970);
+      const y = laneToY(n.group);
+      const z = depthFor(n.id);
+      n.fx = x; n.fy = y; n.fz = z;
+      n.x = x; n.y = y; n.z = z;
+    });
+  }, [data.nodes]);
 
-  const getNodeThreeObject = useCallback((node: BandNode) => {
-    let isVisible = false; // Default invisible labels
-    const isSelected = node.id === selectedNodeId;
-    const isHighlighted = highlightedNodeIds?.has(node.id);
-    const isHovered = hoveredNode?.id === node.id;
+  // --- LABELS ---
+  // Sprites are built once per band and restyled in place. Rebuilding them on every
+  // hover or selection was the main cost of the old graph.
+  const labelCache = useRef(new Map<string, LabelEntry>());
+  const labelState = useRef<any>({});
+  labelState.current = {
+    selectedNodeId,
+    hoveredId: hoveredNode?.id ?? null,
+    highlighted: glowIds,
+    isTourActive,
+    focusedNodeId,
+    isSynthActive,
+    isSynthMatch,
+    tracedMarker,
+    hasMarker,
+    isNeighbor,
+    timelineYear,
+    compact,
+  };
 
-    if (isTourActive && focusedNodeId) {
-        isVisible = node.id === focusedNodeId; 
-    } else if (isSynthActive) {
-        isVisible = isSynthMatch(node);
-    } else if (tracedMarker) {
-        isVisible = hasMarker(node);
-    } else if (selectedNodeId) {
-        isVisible = isSelected || isNeighbor(node);
-    } else if (isHovered) {
-        isVisible = true; // Show on hover
+  const styleLabel = (node: BandNode, entry: LabelEntry) => {
+    const st = labelState.current;
+    const selected = node.id === st.selectedNodeId;
+    const highlighted = !!st.highlighted?.has(node.id);
+    const hovered = node.id === st.hoveredId;
+    const active = selected || highlighted || hovered;
+
+    let visible: boolean;
+    if (st.isTourActive && st.focusedNodeId) visible = node.id === st.focusedNodeId;
+    else if (st.isSynthActive) visible = st.isSynthMatch(node);
+    else if (st.tracedMarker) visible = st.hasMarker(node);
+    else if (st.selectedNodeId) visible = selected || st.isNeighbor(node);
+    else if (hovered) visible = true;
+    else visible = node.tier === 'core'; // Core bands are always labelled
+    if (highlighted) visible = true;
+    if (st.timelineYear != null && (node.year ?? 0) > st.timelineYear) visible = false;
+
+    const fontSize = highlighted || selected ? 64 : hovered ? 48 : 24;
+    const color = highlighted ? '#fbbf24' : active ? '#ffffff' : 'rgba(255, 255, 255, 0.9)';
+    const glow = highlighted ? '#fbbf24' : active ? node.color : undefined;
+    const key = `${fontSize}|${color}|${glow ?? ''}`;
+    let variant = entry.variants.get(key);
+    if (!variant) {
+      variant = makeLabelTexture(node.label, fontSize, color, glow);
+      entry.variants.set(key, variant);
     }
 
-    // Always show highlighted (discovered) nodes
-    if (isHighlighted) isVisible = true;
+    const sprite = entry.sprite;
+    entry.wantVisible = visible;
+    entry.rank = hovered ? 3 : selected ? 2 : highlighted ? 1 : 0;
+    entry.priority = node.size;
+    entry.baseOpacity = active ? 1 : 0.85;
+    if (sprite.material.map !== variant.tex) {
+      sprite.material.map = variant.tex;
+      sprite.material.needsUpdate = true;
+    }
+    const scaleDiv = (active ? 5 : 4) / (st.compact ? 1.7 : 1); // Active labels are larger than normal ones; bigger again on phones
+    sprite.scale.set(variant.width / scaleDiv, variant.height / scaleDiv, 1);
+    sprite.position.set(0, active ? -node.size - 10 : -node.size - 4, 0);
+    sprite.material.depthTest = !active;
+    sprite.renderOrder = active ? 999 : 0;
+  };
 
-    if (!isVisible) return null;
+  const getLabel = (node: BandNode): THREE.Sprite => {
+    let entry = labelCache.current.get(node.id);
+    if (!entry) {
+      const base = makeLabelTexture(node.label, 24, 'rgba(255, 255, 255, 0.9)');
+      const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: base.tex, transparent: true, depthWrite: false }));
+      entry = { sprite, variants: new Map([['24|rgba(255, 255, 255, 0.9)|', base]]), wantVisible: true, rank: 0, priority: 0, baseOpacity: 0.85, alpha: 0, shown: false };
+      labelCache.current.set(node.id, entry);
+    }
+    styleLabel(node, entry);
+    return entry.sprite;
+  };
 
-    const canvas = document.createElement('canvas');
-    const context = canvas.getContext('2d');
-    if (!context) return null;
+  // Runs every frame. Places labels by priority (hovered, selected, discovered, then bigger
+  // bands) so overlapping labels never fight over the same spot. Two things stop flicker:
+  // visibility eases in and out instead of switching, and a small margin keeps a label's
+  // state from flipping when two labels touch by a pixel or two.
+  const resolveLabels = useCallback(() => {
+    const fg = fgRef.current;
+    if (!fg) return;
+    const camera = fg.camera();
+    const renderer = fg.renderer();
+    if (!camera || !renderer) return;
+    const w = renderer.domElement.clientWidth;
+    const h = renderer.domElement.clientHeight;
+    const pos = new THREE.Vector3();
 
-    // Highlight logic
-    const fontSize = isSelected || isHighlighted ? 64 : (isHovered ? 48 : 24); 
-    const fontFace = 'Arial, sans-serif';
-    context.font = `Bold ${fontSize}px ${fontFace}`;
-    
-    const text = node.label;
-    const metrics = context.measureText(text);
-    
-    canvas.width = metrics.width + 20;
-    canvas.height = fontSize + 40;
-    
-    context.font = `Bold ${fontSize}px ${fontFace}`;
-    context.textAlign = 'center';
-    context.textBaseline = 'middle';
-    
-    if (isHighlighted) {
-        // Gold Glow for Discovery
-        context.shadowColor = '#fbbf24'; 
-        context.shadowBlur = 20;
-        context.fillStyle = '#fbbf24';
-    } else if (isSelected) {
-        context.shadowColor = node.color;
-        context.shadowBlur = 15;
-        context.fillStyle = '#ffffff';
-    } else if (isHovered) {
-        context.shadowColor = node.color;
-        context.shadowBlur = 10;
-        context.fillStyle = '#ffffff';
-    } else {
-        context.shadowColor = 'rgba(0, 0, 0, 0.8)';
-        context.shadowBlur = 4;
-        context.shadowOffsetX = 2;
-        context.shadowOffsetY = 2;
-        context.fillStyle = 'rgba(255, 255, 255, 0.9)';
+    const candidates: { id: string; entry: LabelEntry; box: ScreenBox }[] = [];
+    labelCache.current.forEach((entry, id) => {
+      if (!entry.wantVisible) return;
+      entry.sprite.getWorldPosition(pos);
+      const dist = pos.distanceTo(camera.position);
+      pos.project(camera);
+      if (pos.z > 1 || pos.z < -1) return; // behind the camera
+      // Pixels per scene unit at this distance, from the camera's vertical field of view
+      const pxPerUnit = h / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * dist);
+      const cx = (pos.x + 1) / 2 * w;
+      const cy = (1 - pos.y) / 2 * h;
+      const bw = entry.sprite.scale.x * pxPerUnit;
+      const bh = entry.sprite.scale.y * pxPerUnit * 0.6; // Canvas has padding; the text is shorter than its box
+      candidates.push({ id, entry, box: { x0: cx - bw / 2, x1: cx + bw / 2, y0: cy - bh / 2, y1: cy + bh / 2 } });
+    });
+
+    // Fixed order: the same labels win every frame, whatever the camera does
+    candidates.sort((a, b) => b.entry.rank - a.entry.rank || b.entry.priority - a.entry.priority || (a.id < b.id ? -1 : 1));
+
+    const placed: ScreenBox[] = [];
+    const shownNow = new Set<LabelEntry>();
+    for (const { entry, box } of candidates) {
+      if (entry.rank >= 3) { // The hovered label always shows
+        shownNow.add(entry);
+        placed.push(box);
+        continue;
+      }
+      // Hysteresis: shown labels need a clear overlap to be hidden, hidden ones a clear gap to return
+      const m = entry.shown ? -3 : 3;
+      const test = { x0: box.x0 - m, x1: box.x1 + m, y0: box.y0 - m, y1: box.y1 + m };
+      if (placed.some(o => boxesOverlap(o, test))) continue;
+      shownNow.add(entry);
+      placed.push(box);
     }
 
-    context.fillText(text, canvas.width / 2, canvas.height / 2);
+    labelCache.current.forEach(entry => {
+      const show = shownNow.has(entry);
+      const target = show ? entry.baseOpacity : 0;
+      entry.alpha += (target - entry.alpha) * 0.3;
+      if (Math.abs(target - entry.alpha) < 0.02) entry.alpha = target;
+      entry.shown = show;
+      entry.sprite.material.opacity = entry.alpha;
+      entry.sprite.visible = entry.alpha > 0;
+    });
+  }, []);
 
-    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ 
-        map: new THREE.CanvasTexture(canvas), 
-        transparent: true, 
-        opacity: isSelected || isHighlighted || isHovered ? 1 : 0.85,
-        depthTest: !(isSelected || isHighlighted || isHovered) // Always on top if active
-    }));
-    
-    sprite.scale.set(canvas.width / 10, canvas.height / 10, 1);
-    sprite.position.set(0, (isSelected || isHighlighted || isHovered) ? -node.size - 10 : -node.size - 4, 0); 
-    
-    if (isSelected || isHighlighted || isHovered) {
-        sprite.renderOrder = 999;
-    }
+  // The graph library does not call onRenderFramePre, so run the label pass on our own frame loop
+  useEffect(() => {
+    let frame = 0;
+    const loop = () => {
+      resolveLabels();
+      frame = requestAnimationFrame(loop);
+    };
+    loop();
+    return () => cancelAnimationFrame(frame);
+  }, [resolveLabels]);
 
-    return sprite;
-  }, [isTourActive, focusedNodeId, isSynthActive, tracedMarker, isSynthMatch, hasMarker, selectedNodeId, isNeighbor, highlightedNodeIds, hoveredNode]);
+  // Stable identity: react-force-graph keeps the same sprite across renders
+  const nodeThreeObject = useCallback((node: any) => getLabel(node as BandNode), []);
 
+  useEffect(() => {
+    data.nodes.forEach(node => {
+      const entry = labelCache.current.get(node.id);
+      if (entry) styleLabel(node, entry);
+    });
+  }, [data.nodes, selectedNodeId, hoveredNode, glowIds, isTourActive, focusedNodeId, isSynthActive, synthResults, tracedMarker, timelineYear]);
+
+  useEffect(() => () => window.clearTimeout(hoverClearTimer.current), []);
+
+  useEffect(() => {
+    const cache = labelCache.current;
+    return () => {
+      cache.forEach(entry => {
+        entry.variants.forEach(v => v.tex.dispose());
+        entry.sprite.material.dispose();
+      });
+      cache.clear();
+    };
+  }, []);
 
   const getNodeColor = (node: BandNode) => {
-    if (highlightedNodeIds?.has(node.id)) return '#fbbf24'; // Gold for discovery
+    if (timelineYear != null && (node.year ?? 0) > timelineYear) return '#1c1c1c';
+    if (glowIds.has(node.id)) return '#fbbf24'; // Gold for discovery
     if (isTourActive && focusedNodeId) return node.id === focusedNodeId ? node.color : '#333';
     if (isSynthActive) return isSynthMatch(node) ? node.color : '#222';
     if (tracedMarker) return hasMarker(node) ? '#10b981' : '#222';
@@ -400,15 +516,15 @@ const ForceGraph = forwardRef<any, ForceGraph3DProps>(({
     <div ref={containerRef} className="w-full h-full bg-[#050505] relative overflow-hidden cursor-grab active:cursor-grabbing">
         <div className="absolute top-4 left-4 z-10 pointer-events-none select-none">
             <div className="flex flex-col items-start">
-                <h1 className="text-4xl md:text-5xl font-black text-white tracking-tighter mix-blend-screen leading-none">
+                <h1 className="text-2xl sm:text-4xl md:text-5xl font-black text-white tracking-tighter mix-blend-screen leading-none">
                     AUDIO<span className="text-indigo-500">X</span>
                 </h1>
-                <p className="text-indigo-400 text-[10px] md:text-xs font-mono tracking-[0.2em] mt-1 ml-0.5 uppercase">
-                    Musical DNA Engine v4.0.1
+                <p className="hidden sm:block text-indigo-400 text-[10px] md:text-xs font-mono tracking-[0.2em] mt-1 ml-0.5 uppercase">
+                    Map the DNA of rock &amp; metal
                 </p>
             </div>
-            <div className="mt-2 flex items-center gap-2">
-               <span className="bg-zinc-900/80 text-gray-500 text-[9px] px-2 py-0.5 rounded border border-zinc-800 backdrop-blur-sm">
+            <div className="mt-2 hidden sm:flex items-center gap-2">
+               <span className="bg-zinc-900/80 text-gray-400 text-[9px] px-2 py-0.5 rounded border border-zinc-800 backdrop-blur-sm">
                  SPACE + DRAG TO PAN
                </span>
             </div>
@@ -429,19 +545,27 @@ const ForceGraph = forwardRef<any, ForceGraph3DProps>(({
             `}
             
             onNodeHover={(node: BandNode | null) => {
-                setHoveredNode(node);
+                window.clearTimeout(hoverClearTimer.current);
+                if (node) {
+                    setHoveredNode(node);
+                } else {
+                    // A short delay bridges the gap when the pointer slides between overlapping nodes
+                    hoverClearTimer.current = window.setTimeout(() => setHoveredNode(null), 120);
+                }
                 // Also update cursor
                 if (containerRef.current) {
                     containerRef.current.style.cursor = node ? 'pointer' : 'grab';
                 }
             }}
 
-            nodeResolution={16} 
+            nodeResolution={16}
+            nodeRelSize={compact ? 9 : 4} // Phones need bigger targets to tap
+            {...(compact ? { controlType: 'orbit' as const } : {})}
             nodeColor={getNodeColor}
             
             nodeVal={(node) => {
                 let size = node.size * 0.5; 
-                if (highlightedNodeIds?.has(node.id)) size *= 1.8; // Bigger discovery
+                if (highlightedNodeIds?.has(node.id)) size *= 1.3; // Slightly bigger discovery
                 if (isTourActive && focusedNodeId && node.id === focusedNodeId) size *= 1.5;
                 if (isSynthActive && isSynthMatch(node)) size += (getSynthScore(node as BandNode) * 3);
                 if (selectedNodeId === node.id) size *= 1.2; 
@@ -450,30 +574,20 @@ const ForceGraph = forwardRef<any, ForceGraph3DProps>(({
             
             nodeOpacity={0.9}
             nodeThreeObjectExtend={true}
-            nodeThreeObject={getNodeThreeObject}
+            nodeThreeObject={nodeThreeObject}
 
-            onNodeClick={(node) => {
-                const distance = 120;
-                if(node.x && node.y && node.z !== undefined && fgRef.current) {
-                    const distRatio = 1 + distance/Math.hypot(node.x, node.y, node.z);
-                    fgRef.current.cameraPosition(
-                        { x: node.x * distRatio, y: node.y * distRatio, z: node.z * distRatio },
-                        { x: node.x, y: node.y, z: node.z },
-                        1000
-                    );
-                }
-                onNodeClick(node as BandNode);
-            }}
+            onNodeClick={(node) => onNodeClick(node as BandNode)}
             
             onBackgroundClick={onBackgroundClick}
 
             linkColor={(link: any) => {
                 const l = link as BandLink;
+                if (timelineYear != null && (((l.source as BandNode).year ?? 0) > timelineYear || ((l.target as BandNode).year ?? 0) > timelineYear)) return '#0d0d0d';
                 if (isTourActive) return '#222';
                 // Always show links connected to highlighted nodes
                 const sId = (l.source as BandNode).id;
                 const tId = (l.target as BandNode).id;
-                if (highlightedNodeIds?.has(sId) || highlightedNodeIds?.has(tId)) return '#fbbf24';
+                if (glowIds.has(sId) || glowIds.has(tId)) return '#fbbf24';
 
                 if (tracedMarker) {
                     const s = l.source as BandNode;
@@ -501,7 +615,7 @@ const ForceGraph = forwardRef<any, ForceGraph3DProps>(({
                 }
                 // Thicker links for discoveries
                 const l = link as BandLink;
-                if (highlightedNodeIds?.has((l.source as BandNode).id) || highlightedNodeIds?.has((l.target as BandNode).id)) return 1.5;
+                if (glowIds.has((l.source as BandNode).id) || glowIds.has((l.target as BandNode).id)) return 1.5;
 
                 return 0.3; 
             }}
@@ -536,7 +650,7 @@ const ForceGraph = forwardRef<any, ForceGraph3DProps>(({
             linkDirectionalParticles={(link: any) => {
                 const l = link as BandLink;
                 if (selectedNodeId && isConnectedLink(link)) return 4;
-                if (highlightedNodeIds?.has((l.source as BandNode).id) || highlightedNodeIds?.has((l.target as BandNode).id)) return 4; // Flow for discoveries
+                if (glowIds.has((l.source as BandNode).id) || glowIds.has((l.target as BandNode).id)) return 4; // Flow for discoveries
                 
                 if (tracedMarker) {
                     const s = l.source as BandNode;
@@ -550,7 +664,7 @@ const ForceGraph = forwardRef<any, ForceGraph3DProps>(({
             }}
             linkDirectionalParticleWidth={(link: any) => {
                 const l = link as BandLink;
-                if (highlightedNodeIds?.has((l.source as BandNode).id) || highlightedNodeIds?.has((l.target as BandNode).id)) return 3;
+                if (glowIds.has((l.source as BandNode).id) || glowIds.has((l.target as BandNode).id)) return 3;
                 return selectedNodeId && isConnectedLink(link) ? 4 : 2;
             }}
             linkDirectionalParticleSpeed={0.005}
@@ -561,20 +675,20 @@ const ForceGraph = forwardRef<any, ForceGraph3DProps>(({
                      return '#e879f9'; 
                 }
                 const l = link as BandLink;
-                if (highlightedNodeIds?.has((l.source as BandNode).id) || highlightedNodeIds?.has((l.target as BandNode).id)) return '#fbbf24';
+                if (glowIds.has((l.source as BandNode).id) || glowIds.has((l.target as BandNode).id)) return '#fbbf24';
                 return tracedMarker ? '#10b981' : '#6366f1';
             }}
 
             d3AlphaDecay={0.01} 
             d3VelocityDecay={0.3}
-            warmupTicks={100}
-            cooldownTicks={1000}
+            warmupTicks={0}
+            cooldownTicks={0}
         />
         
         {/* Influence Legend (Hidden if highlighting discovery) */}
         {selectedNodeId && !highlightedNodeIds?.size && (
             <div className="absolute top-20 right-6 z-20 bg-zinc-900/80 backdrop-blur-md p-3 rounded-lg border border-zinc-700 animate-fadeIn pointer-events-none hidden sm:block">
-                <div className="text-[10px] uppercase font-bold text-gray-500 mb-2 tracking-wider">Influence Flow</div>
+                <div className="text-[10px] uppercase font-bold text-gray-400 mb-2 tracking-wider">Influence Flow</div>
                 <div className="flex items-center gap-2 mb-1">
                     <span className="w-3 h-0.5 bg-[#e879f9] shadow-[0_0_5px_#e879f9]"></span>
                     <span className="text-xs text-gray-300">Influenced By (Input)</span>
